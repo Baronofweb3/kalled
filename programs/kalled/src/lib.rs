@@ -68,7 +68,7 @@ pub mod kalled {
 
         transfer(
             CpiContext::new(
-                ctx.accounts.system_program.to_account_info(),
+                ctx.accounts.system_program.key(),
                 Transfer {
                     from: ctx.accounts.caller.to_account_info(),
                     to: ctx.accounts.call.to_account_info(),
@@ -130,7 +130,7 @@ pub mod kalled {
 
         transfer(
             CpiContext::new(
-                ctx.accounts.system_program.to_account_info(),
+                ctx.accounts.system_program.key(),
                 Transfer {
                     from: ctx.accounts.bettor.to_account_info(),
                     to: call.to_account_info(),
