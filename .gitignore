@@ -9,3 +9,10 @@ test-ledger/
 *.keypair.json
 id.json
 .env*
+# belt and braces: any json that looks like key material
+*keypair*.json
+*wallet*.json
+*secret*.json
+*-key.json
+*.pem
+.env

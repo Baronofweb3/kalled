@@ -48,7 +48,29 @@ Target prices are USD with 8 decimals (`1e8` = $1.00).
 GYVMpHJJUWcnRW4msZoYg5gkgUxbCRA4vo5Nsx7rcy8d
 ```
 
-**Deployment status: not deployed yet.** See `docs/STATUS.md` for the current state.
+**Deployed on Solana devnet** (upgradeable program, 221,992 bytes). Verify with
+`solana program show GYVMpHJJUWcnRW4msZoYg5gkgUxbCRA4vo5Nsx7rcy8d --url devnet`.
+
+### Real run on devnet with live Pyth data (2026-12-04)
+
+`scripts/e2e-devnet.ts` creates a call, bets against it from a second wallet, waits for the deadline, and
+settles with Pyth's live SOL/USD devnet feed account. Result of one run:
+
+| Step | Transaction |
+|---|---|
+| create_call (SOL above $50.90, 0.1 SOL bond) | [4wME3hE1...](https://explorer.solana.com/tx/4wME3hE1USmiiumo7ihWiirfKiRigoUM7vgUqF3vPzwwRaGJEgeRanH8Q8aAsh9tcRX44jBKSALe1isbyJUrKrKL?cluster=devnet) |
+| bet AGAINST 0.05 SOL | [FC1KUPTB...](https://explorer.solana.com/tx/FC1KUPTB1iavqUenLrAMbgfDLYnUnDcjCNfgi3qaveCDCaE51ij7VQYsEFtRvFERePD3tfLDCr47QukchtjFLd7?cluster=devnet) |
+| settle (Pyth $54.83, published deadline+107s) | [2Q57BfEd...](https://explorer.solana.com/tx/2Q57BfEdH4LiAHnVsH2GbMwT9zUBS94zNgQSNvvNPftn7BK36xgNRSGjFboeE6UcHH2yjYoqWU1zLR6Ca9LgUyEs?cluster=devnet) |
+| caller claim (0.15 SOL: bond + 0.05 pool incl. 2% fee) | [5mhiDWsa...](https://explorer.solana.com/tx/5mhiDWsaq1jWeEoGVxyYwPyD72gZjk13jEdcN4j3p5Rjsn1HLrKXkUwB5mPHEDY8MB11BcL5NfXvQ4Lqsy8yVDr6?cluster=devnet) |
+
+The AGAINST bettor's claim was refused (`NothingToClaim`). Caller record afterwards: 1 call, 1 win, 0 losses.
+The target was set at 90% of the live price on purpose, so this run shows the mechanics, not a forecast.
+
+Run it yourself (keys are read from `~/.config/kalled/`, never from the repo):
+
+```bash
+cd scripts && npm install && npm run e2e
+```
 
 ## Run it
 

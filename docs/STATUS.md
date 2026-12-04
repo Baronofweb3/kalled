@@ -23,10 +23,17 @@ Last updated: 2026-12-04. Deadline: Dec 8, 4pm ET.
 
 ## Not done
 
-- **Devnet deploy: BLOCKED.** The deploy wallet `9bYk9PBbVqKzyBGAmR78NGVndvggqJCAnCSLWD9QuqZF` has 0 SOL. The devnet RPC faucet is closed (`410: use faucet.solana.com`). Needs a manual request at https://faucet.solana.com. The program id `GYVMpHJJUWcnRW4msZoYg5gkgUxbCRA4vo5Nsx7rcy8d` is reserved but not yet on chain.
 - **GitHub repo: not created.** Waiting for the owner to switch GitHub accounts and say go. The CLI is currently logged in as an account that belongs to a different project.
-- No test against real Pyth data on devnet yet (the tests use planted accounts that match Pyth's layout). That is the first thing to do after deploy.
+- IDL is not published on chain (`anchor deploy` could not run its IDL step because of a root-owned `~/.npm` cache on this Mac; the program itself deployed fine). `target/idl/kalled.json` works locally.
 - No web app, no Blinks (out of scope for Day 1).
+
+- **Deployed to devnet:** `GYVMpHJJUWcnRW4msZoYg5gkgUxbCRA4vo5Nsx7rcy8d`, upgrade authority is the deploy-only wallet. Cost about 0.57 SOL rent.
+- **Real end-to-end run on devnet with live Pyth data** (`scripts/e2e-devnet.ts`): create, bet, settle, claim, all confirmed. Transactions are in the README. Numbers matched the maths exactly (fee 1,000,000 lamports = 2% of 0.05 SOL; caller received 0.15 SOL).
+
+## Findings from the real run
+
+- Public Hermes (`hermes.pyth.network`) now answers **401 unauthorized** on every price-update endpoint (only feed metadata is open). So a web app cannot fetch signed updates without an API key. The sponsored on-chain feed accounts need no key and are what the devnet run uses.
+- The sponsored SOL/USD devnet feed updated about every 100+ seconds. The 300s settle window therefore fits, but with less margin than a fast feed. A key for Hermes, or posting our own update, would remove this dependence.
 
 ## Decisions worth knowing
 
@@ -37,6 +44,6 @@ Last updated: 2026-12-04. Deadline: Dec 8, 4pm ET.
 
 ## Next
 
-1. Fund the deploy wallet, `anchor deploy` to devnet, put the confirmed program id in the README.
-2. Run one end-to-end call on devnet with a real Pyth update (create, bet, settle, claim).
+1. Get a Hermes API key (or decide to rely on sponsored feeds) before building the web app.
+2. Publish the IDL on chain (fix `~/.npm` ownership first).
 3. Create the private GitHub repo `kalled` and push, once the owner says so.
