@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ASSETS, MIN_BOND, PRICE_SCALE, LAMPORTS, callPda, clusterOffsetSeconds, createCallIx, friendlyError, nextCallId, parseDecimal } from "@/lib/chain";
+import { ASSETS, CREATABLE_ASSETS, MIN_BOND, PRICE_SCALE, LAMPORTS, callPda, clusterOffsetSeconds, createCallIx, friendlyError, nextCallId, parseDecimal } from "@/lib/chain";
 import { getConn, useWallet } from "@/lib/wallet";
 import Notice, { type Note } from "@/components/Notice";
 
@@ -48,9 +48,13 @@ export default function NewCall() {
       <p className="sub">You lock a SOL bond behind your call. If you're wrong, the bond goes to the people who bet against you.</p>
       <form className="card" onSubmit={submit}>
         <label>Asset</label>
-        <div className="seg">{ASSETS.map((a) => (
-          <button type="button" key={a.id} className={asset === a.id ? "on" : ""} onClick={() => setAsset(a.id)}>{a.name}</button>))}
-        </div>
+        <div className="seg">{ASSETS.map((a) => {
+          const live = CREATABLE_ASSETS.includes(a.id);
+          return (
+            <button type="button" key={a.id} className={asset === a.id ? "on" : ""} disabled={!live}
+              title={live ? undefined : "Coming soon: the ETH price feed updates too slowly to settle calls reliably yet"}
+              onClick={() => setAsset(a.id)}>{a.name}{live ? "" : " (coming soon)"}</button>);
+        })}</div>
         <label>Direction</label>
         <div className="seg">
           <button type="button" className={above ? "on" : ""} onClick={() => setAbove(true)}>Above</button>

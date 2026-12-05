@@ -28,6 +28,11 @@ export const ASSETS = [
   { id: 2, name: "ETH", feed: "ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace" },
 ] as const;
 
+/** Assets a new call can be made on. ETH stays readable (old calls) but is "coming soon" in the UI:
+ *  Pyth's sponsored devnet ETH feed updated only every few minutes (282 s old at one reading), too close to the
+ *  300 s settle window, so ETH calls could often not be settled. See README. */
+export const CREATABLE_ASSETS: readonly number[] = [0, 1];
+
 export const Status = { Open: 0, WithWon: 1, AgainstWon: 2, Refund: 3 } as const;
 export const Side = { With: 0, Against: 1 } as const;
 

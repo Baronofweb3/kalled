@@ -86,17 +86,14 @@ cd web && npm install && npm run build && npm start     # http://localhost:3000
 Env (all optional): `NEXT_PUBLIC_RPC_URL` (use a dedicated devnet RPC; the public one is rate-limited and flaky),
 `NEXT_PUBLIC_SITE_URL` (public https URL, used in Blink links).
 
-**Blink / Solana Actions:** `GET /actions.json` maps `/c/*` to `/api/actions/bet/*`. `GET /api/actions/bet/<call>`
-returns the action (title, card image, "0.01 SOL with / against" buttons and a custom amount); `POST` returns an
-unsigned bet transaction. Try it on devnet: `https://dial.to/?action=solana-action:<site>/api/actions/bet/<call>&cluster=devnet`.
+### Assets: SOL and BTC now, ETH coming soon
 
-Tests against real devnet (need `~/.config/kalled/` keys and a running server):
-
-```bash
-cd web && npx tsx e2e/check.ts      # decoders on a live call + every instruction simulated on the real program
-npx tsx e2e/ui.ts                   # Chrome flow: create, bet, Blink bet, settle (about 7 min)
-npx tsx e2e/ui-claim.ts             # claim, record pages, unchallenged call on the redeployed program
-```
+New calls can be made on SOL and BTC. ETH is shown as "coming soon" and cannot be selected. Reason: calls settle with
+a Pyth price published within 5 minutes after the deadline, and the sponsored devnet ETH feed updated only every few
+minutes (one reading was 282 s old, against SOL at 6 s and BTC at 44 s). An ETH call could therefore often miss its
+settle window and sit unsettled until it can be voided after 24 hours. ETH goes live once it has a faster price
+source (a Hermes key or our own posted updates). Existing ETH calls still display. This is a web UI limit only; the
+program accepts ETH.
 
 ## Run it
 
