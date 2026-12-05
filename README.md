@@ -74,10 +74,33 @@ cd scripts && npm install && npm run e2e
 
 ## Web app and Blink (devnet)
 
-`web/` is a Next.js app: make a call, call page (live Pyth price read from the chain, countdown, bet with or
-against, settle and claim buttons that appear only when they would succeed), and a caller record page that counts
-only contested calls. It reads Pyth's sponsored feed accounts straight from the RPC: no Hermes, no API key.
-It uses the local IDL (`web/src/idl/kalled.json`), because the IDL is not published on chain.
+`web/` is a Next.js app. **Call it. Back it. Get kalled out.** A public on-chain record of who calls markets right,
+with money on it.
+
+| Page | What it does |
+|---|---|
+| `/` | Hero, live calls (soonest closing first), calls waiting to settle, recent verdicts, top callers |
+| `/new` | Build a call as a sentence ("SOL will be above $__ by __"), live preview card, deadline presets |
+| `/c/<call>` | The Call Card, bet panel with payout preview, and a panel for every state: open, waiting for price, ready to settle, price window missed, voidable, settled, claimable, claimed. Share panel: copy link, post on X, open as Blink |
+| `/u/<address>` | A caller's record: contested W-L, win rate, bond lost, last 20 results, their calls, and unchallenged calls listed apart as "not counted". `/caller/<address>` redirects here |
+| `/leaderboard` | Callers with at least 3 contested calls, ranked by wins, then win rate |
+
+The signature element is the **Call Card**: the call as a sentence, the caller's record, the live price against the
+target, the pool split and a countdown. After settlement a stamp lands on it: "CALLED IT" or "KALLED OUT" (animated once,
+off for reduced motion; the verdict is always words plus an icon, never colour alone). Calls nobody bet against show
+"NO CONTEST" and never count on a record.
+
+It reads Pyth's sponsored feed accounts straight from the RPC: no Hermes, no API key. It uses the local IDL
+(`web/src/idl/kalled.json`), because the IDL is not published on chain. The UI is presentation only: the program,
+IDL, instruction builders, decoders and payout maths are untouched (the bet preview reuses `payoutFor`).
+
+**Quality (final build):** axe finds 0 violations on all pages at desktop and 375px; Lighthouse on the call page (mobile profile) scores performance 93 to 96, accessibility 100, best practices 100. The call page is rendered on the server and cached for 10 seconds, so the card is in the first paint and the browser keeps it fresh after that.
+
+**Brand:** artwork is in `web/public/brand/`. The header logo lives in one file, `web/src/components/Logo.tsx`
+(wordmark on normal screens, the square mark under 480px). Favicon and Apple touch icon come from `/brand`.
+Fonts: Space Grotesk, Inter and JetBrains Mono through `next/font`. Palette (checked against WCAG AA): background
+`#08080D`, surface `#111118`, purple `#9945FF`, green `#14F195` (with the caller, wins), red `#FF4D6D` (wrong verdicts
+and errors only); the purple-to-green gradient is used only on the logo, the pool bar, the win-rate ring and one hero line.
 
 ```bash
 cd web && npm install && npm run build && npm start     # http://localhost:3000
@@ -93,12 +116,19 @@ Env (all optional, see `web/.env.example`; copy it to `web/.env.local`, never co
 returns the action (title, card image, "0.01 SOL with / against" buttons and a custom amount); `POST` returns an
 unsigned bet transaction. Try it on devnet: `https://dial.to/?action=solana-action:<site>/api/actions/bet/<call>&cluster=devnet`.
 
+**Share images:** `/api/icon?call=<call>` is the 600x600 Blink card and `/c/<call>/opengraph-image` (also the Twitter card)
+is the 1200x630 image. Both show the call sentence, the caller's record, the pool split, and the time left or the verdict
+stamp. If the chain is slow they fall back to a brand card, and they never print a record they could not load.
+
 Tests against real devnet (need `~/.config/kalled/` keys and a running server):
 
 ```bash
-cd web && npx tsx e2e/check.ts      # decoders on a live call + every instruction simulated on the real program
-npx tsx e2e/ui.ts                   # Chrome flow: create, bet, Blink bet, settle (about 7 min)
-npx tsx e2e/ui-claim.ts             # claim, record pages, unchallenged call on the redeployed program
+cd web && npx tsx e2e/check.ts      # 54 checks: decoders on a live call, every instruction simulated on the real program,
+                                    # payout preview vs hand-worked amounts, call states, records, leaderboard, errors
+npx tsx e2e/ui.ts                   # Chrome: create, validation, bet, Blink bet, settle, claim, records (about 7 min)
+npx tsx e2e/ui-fixes.ts             # Chrome: exact claim sentence, error banners clearing (about 5 min)
+npx tsx e2e/a11y.ts                 # axe-core scan of every page at desktop and 375px (axe-core installed outside the repo)
+npx tsx e2e/shots.ts                # screenshots of every page at desktop and 375px
 ```
 
 ### Assets: SOL and BTC now, ETH coming soon
