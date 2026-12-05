@@ -72,6 +72,32 @@ Run it yourself (keys are read from `~/.config/kalled/`, never from the repo):
 cd scripts && npm install && npm run e2e
 ```
 
+## Web app and Blink (devnet)
+
+`web/` is a Next.js app: make a call, call page (live Pyth price read from the chain, countdown, bet with or
+against, settle and claim buttons that appear only when they would succeed), and a caller record page that counts
+only contested calls. It reads Pyth's sponsored feed accounts straight from the RPC: no Hermes, no API key.
+It uses the local IDL (`web/src/idl/kalled.json`), because the IDL is not published on chain.
+
+```bash
+cd web && npm install && npm run build && npm start     # http://localhost:3000
+```
+
+Env (all optional): `NEXT_PUBLIC_RPC_URL` (use a dedicated devnet RPC; the public one is rate-limited and flaky),
+`NEXT_PUBLIC_SITE_URL` (public https URL, used in Blink links).
+
+**Blink / Solana Actions:** `GET /actions.json` maps `/c/*` to `/api/actions/bet/*`. `GET /api/actions/bet/<call>`
+returns the action (title, card image, "0.01 SOL with / against" buttons and a custom amount); `POST` returns an
+unsigned bet transaction. Try it on devnet: `https://dial.to/?action=solana-action:<site>/api/actions/bet/<call>&cluster=devnet`.
+
+Tests against real devnet (need `~/.config/kalled/` keys and a running server):
+
+```bash
+cd web && npx tsx e2e/check.ts      # decoders on a live call + every instruction simulated on the real program
+npx tsx e2e/ui.ts                   # Chrome flow: create, bet, Blink bet, settle (about 7 min)
+npx tsx e2e/ui-claim.ts             # claim, record pages, unchallenged call on the redeployed program
+```
+
 ## Run it
 
 Needs Rust, Solana CLI (Agave 4.x) and Anchor 1.2.x.
