@@ -18,6 +18,7 @@ export const MIN_DURATION = 60;
 export const SETTLE_WINDOW = 300;
 export const VOID_AFTER = 24 * 60 * 60;
 export const PRICE_SCALE = 100_000_000n; // target prices: USD with 8 decimals
+export const FEE_BPS_NUM = 200n; // caller fee on the losing pool (2%); mirrors the program, used only by the preview
 
 const PYTH_PUSH_ORACLE = new PublicKey("pythWSnswVUd12oZpeFP8e9CVaEqJg25g1Vtc2biRsT");
 const PYTH_RECEIVER = new PublicKey("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
