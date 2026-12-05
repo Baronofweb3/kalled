@@ -1,6 +1,6 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import {
-  MIN_BET, RPC_URL, Side, Status, betIx, buildTx, callTitle, fetchCall, fetchPosition, fmtSol, fmtTime, fmtUsd,
+  MIN_BET, RPC_URL, Side, Status, betIx, buildTx, callTitle, fetchCall, fetchPosition, fmtSol, fmtTime,
   parseDecimal, toBase64, friendlyError,
 } from "@/lib/chain";
 import { CORS, actionError, json, options, originOf } from "@/lib/actions";
@@ -27,7 +27,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ call: string }>
     `Called by ${call.caller.toBase58().slice(0, 4)}…${call.caller.toBase58().slice(-4)} with a ${fmtSol(call.bond)} SOL bond. ` +
     `Deadline ${fmtTime(call.deadline)}. Pools: ${fmtSol(call.withTotal)} SOL with, ${fmtSol(call.againstTotal)} SOL against. ` +
     `Bet with the caller or against them. Devnet.`;
-  const icon = `${origin}/api/icon?t=${encodeURIComponent(title)}&s=${encodeURIComponent(fmtUsd(call.target))}`;
+  const icon = `${origin}/api/icon?call=${param}`;
 
   if (!open) {
     return json({
