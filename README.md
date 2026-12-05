@@ -14,8 +14,7 @@ Hackathon entry: Solana perps and prediction markets. Solo build. **Devnet only.
 |---|---|
 | Caller is **right** | The AGAINST pool, minus a 2% caller fee, goes pro-rata to WITH stakers. The caller's bond counts as a WITH stake, and the caller also receives the 2% fee. |
 | Caller is **wrong** | The caller's bond plus the whole WITH pool go pro-rata to AGAINST stakers. |
-| Wrong, but nobody bet AGAINST | Everyone is refunded; the bond is not lost (a loss is still recorded). |
-| Right, but nobody bet AGAINST | Everyone gets their stake back; no fee. |
+| **Unchallenged**: nobody bet AGAINST (right or wrong) | Everyone is refunded in full. Nothing was at risk, so the caller's record is **not touched**: no win, no loss, no fee. |
 | Nobody settles within 24h of the deadline | Anyone can `void_call`; everyone is refunded. Funds can never be stuck. |
 
 "Above" wins only if the settle price is strictly greater than the target, "below" only if strictly less.
@@ -34,6 +33,7 @@ Hackathon entry: Solana perps and prediction markets. Solo build. **Devnet only.
 - Settle price must be published in `[deadline, deadline + 300s]`; early or stale prices are refused.
 - Wrong feed, partially verified update, or confidence wider than 1% of price is refused.
 - The caller cannot bet AGAINST their own call. One side per wallet per call.
+- A call nobody challenged counts as neither a win nor a loss, so a record is not padded by calls nobody took on (see Known limits for the one remaining gap).
 - A position can be claimed once. Losing positions get `NothingToClaim`.
 - All maths is exact integer maths (`u128` intermediates, floor division). No floats.
 
@@ -78,7 +78,7 @@ Needs Rust, Solana CLI (Agave 4.x) and Anchor 1.2.x.
 
 ```bash
 anchor build                      # builds target/deploy/kalled.so and the IDL
-cd programs/kalled && cargo test  # 18 tests, run in LiteSVM, no network needed
+cd programs/kalled && cargo test  # 20 tests, run in LiteSVM, no network needed
 ```
 
 Tests run the compiled program in [LiteSVM](https://github.com/LiteSVM/litesvm) with a controllable clock and
@@ -93,7 +93,9 @@ anchor deploy --provider.cluster devnet
 
 ## Known limits (honest list)
 
-- A caller who is wrong and unchallenged loses nothing, and one who is right and unchallenged wins for free.
-  The record counts these; read it alongside the size of the AGAINST pool. This is inherent to the design.
+- Only challenged calls count toward the record, but "challenged" is any AGAINST stake of at least 0.001 SOL.
+  A caller could stake AGAINST their own call from a second wallet. The stake flows back to the caller on a win,
+  so this costs almost nothing. Real sybil resistance (a minimum AGAINST pool, or weighting the record by pool
+  size) is not built. Read a record together with the size of the pools it was won against.
 - Floor division leaves at most a few lamports of dust per call in the call account.
 - Not audited. Devnet only. No web app or Blinks yet.

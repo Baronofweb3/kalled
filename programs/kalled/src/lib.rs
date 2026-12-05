@@ -10,8 +10,8 @@
 //!   - Call right:  AGAINST pool (minus 2% caller fee) -> WITH stakers pro-rata,
 //!                  fee -> caller.
 //!   - Call wrong:  bond + WITH pool -> AGAINST stakers pro-rata.
-//!   - Winning side empty (wrong call, nobody AGAINST) or unsettled for 24h:
-//!                  everyone is refunded.
+//!   - Unchallenged (nobody staked AGAINST), right or wrong, or unsettled for 24h:
+//!                  everyone is refunded; the caller's record is not touched.
 
 use anchor_lang::prelude::*;
 use anchor_lang::system_program::{transfer, Transfer};
@@ -187,14 +187,14 @@ pub mod kalled {
         let call_right = if call.above { price > call.target_price } else { price < call.target_price };
 
         let rec = &mut ctx.accounts.caller_record;
-        if call_right {
+        if call.against_total == 0 {
+            // Unchallenged: nobody staked AGAINST, so nothing was at risk. Right or wrong,
+            // refund everyone and leave the caller's record alone (no win, no loss, no fee).
+            call.status = Status::Refund;
+        } else if call_right {
             call.status = Status::WithWon;
             call.fee = bps_of(call.against_total, FEE_BPS)?;
             rec.wins = rec.wins.checked_add(1).ok_or(KalledError::MathOverflow)?;
-        } else if call.against_total == 0 {
-            // Wrong, but nobody to pay: refund everyone, bond is not lost.
-            call.status = Status::Refund;
-            rec.losses = rec.losses.checked_add(1).ok_or(KalledError::MathOverflow)?;
         } else {
             call.status = Status::AgainstWon;
             rec.losses = rec.losses.checked_add(1).ok_or(KalledError::MathOverflow)?;

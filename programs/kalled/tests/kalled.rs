@@ -330,7 +330,8 @@ fn wrong_call_with_nobody_against_refunds_everyone() {
     assert_eq!(claim(&mut s, &caller_k).unwrap(), SOL); // bond back
     assert_eq!(claim(&mut s, &w).unwrap(), SOL);
     let rec: CallerRecord = read(&s.e, &record_pda(&pk(&s.caller)));
-    assert_eq!((rec.wins, rec.losses, rec.total_bond_lost), (0, 1, 0)); // loss recorded, no bond lost
+    // unchallenged: not a win, not a loss, no bond lost; the call itself still counts as made
+    assert_eq!((rec.calls, rec.wins, rec.losses, rec.total_bond_lost), (1, 0, 0, 0));
 }
 
 #[test]
@@ -340,11 +341,60 @@ fn right_call_with_nobody_against_returns_stakes_and_no_fee() {
     bet(&mut s, &w, Side::With, SOL);
     expect_ok(settle_at(&mut s, SOL_FEED, 160, 10));
     let call: Call = read(&s.e, &s.call);
-    assert!(call.status == Status::WithWon);
+    assert!(call.status == Status::Refund); // nothing was at risk, so nobody "won"
     assert_eq!(call.fee, 0);
     let caller_k = dup(&s.caller);
     assert_eq!(claim(&mut s, &caller_k).unwrap(), SOL);
     assert_eq!(claim(&mut s, &w).unwrap(), SOL);
+    let rec: CallerRecord = read(&s.e, &record_pda(&pk(&s.caller)));
+    assert_eq!((rec.calls, rec.wins, rec.losses, rec.total_bond_lost), (1, 0, 0, 0));
+}
+
+#[test]
+fn bond_only_call_nobody_else_refunds_bond_and_records_nothing() {
+    for (price, label) in [(160, "right"), (140, "wrong")] {
+        let mut s = scenario(); // caller bonds 1 SOL, nobody else shows up
+        expect_ok(settle_at(&mut s, SOL_FEED, price, 10));
+        let call: Call = read(&s.e, &s.call);
+        assert!(call.status == Status::Refund, "{label} call");
+        let caller_k = dup(&s.caller);
+        assert_eq!(claim(&mut s, &caller_k).unwrap(), SOL, "{label} call: bond back in full");
+        let rec: CallerRecord = read(&s.e, &record_pda(&pk(&s.caller)));
+        assert_eq!((rec.calls, rec.wins, rec.losses, rec.total_bond_lost), (1, 0, 0, 0), "{label} call");
+    }
+}
+
+#[test]
+fn unchallenged_calls_cannot_farm_a_record_but_challenged_ones_still_count() {
+    let mut e = env();
+    let caller = funded(&mut e, 30);
+    let challenger = funded(&mut e, 10);
+    let d = T0 + HOUR;
+    // three easy unchallenged "SOL above $1" calls (all would be right)
+    for id in 0..3u64 {
+        expect_ok(send(&mut e, create_call_ix(&pk(&caller), id, Asset::Sol, true, 100_000_000, d, SOL), &[&caller]));
+    }
+    // one challenged call (id 3): challenger bets AGAINST, call is right
+    expect_ok(send(&mut e, create_call_ix(&pk(&caller), 3, Asset::Sol, true, 100_000_000, d, SOL), &[&caller]));
+    let c3 = call_pda(&pk(&caller), 3);
+    expect_ok(send(&mut e, bet_ix(&pk(&challenger), &c3, Side::Against, SOL), &[&challenger]));
+
+    set_time(&mut e.svm, d + 20);
+    put_price(&mut e, SOL_FEED, usd(160), 1_000_000, -8, d + 10, VerificationLevel::Full);
+    let price_key = e.price;
+    let st = Keypair::new();
+    for id in 0..4u64 {
+        let c = call_pda(&pk(&caller), id);
+        expect_ok(send(&mut e, settle_ix(&pk(&st), &pk(&caller), &c, &price_key), &[&st]));
+    }
+    for id in 0..3u64 {
+        let call: Call = read(&e, &call_pda(&pk(&caller), id));
+        assert!(call.status == Status::Refund, "call {id}");
+    }
+    let call3: Call = read(&e, &c3);
+    assert!(call3.status == Status::WithWon);
+    let rec: CallerRecord = read(&e, &record_pda(&pk(&caller)));
+    assert_eq!((rec.calls, rec.wins, rec.losses, rec.total_bond_lost), (4, 1, 0, 0)); // only the challenged call is a win
 }
 
 // =====================================================================
@@ -540,8 +590,8 @@ fn price_exponents_and_call_numbering() {
     let price_key = e.price;
     expect_ok(send(&mut e, settle_ix(&pk(&st), &pk(&caller), &call0, &price_key), &[&st]));
     let c: Call = read(&e, &call0);
-    assert!(c.status == Status::WithWon); // right (below $100k) and nobody against: stakes returned
+    assert!(c.status == Status::Refund); // right (below $100k) but unchallenged: stakes returned
     assert_eq!(c.settle_price, 9_500_012_345_000); // $95,000.12345 -> 8 decimals, exact
     let rec: CallerRecord = read(&e, &record_pda(&pk(&caller)));
-    assert_eq!(rec.calls, 2);
+    assert_eq!((rec.calls, rec.wins, rec.losses), (2, 0, 0)); // unchallenged: no win recorded
 }
