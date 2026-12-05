@@ -36,6 +36,9 @@ Built in `web/`. Verified on real devnet, in Chrome with a stand-in for the Phan
 - `ui-claim.ts`: 24 of 24 in one run (UI claim of exactly 0.13 SOL, record pages, unchallenged call settled on the redeployed program and refunded, on-chain record untouched).
 - Bugs the tests found and fixed: Blink card image crashed (flex layout), call page could show new pools before the position loaded, and good transactions failed with "Blockhash not found" on public devnet (now retried safely).
 
+- `ui-fixes.ts` (2026-12-05): 17 of 17 in one start-to-finish run on devnet. Exact claim sentence ("You claimed 0.15 SOL (your 0.05 stake plus 0.1 won)", wallet delta 149,995,000 lamports = 0.15 SOL less the 5,000 fee, still shown after reload); error banners clear after a later successful action and after a refresh once the network returns, and a fresh error stays visible for 8 seconds first.
+- `ui-claim.ts` consumed its fixture (call `G1JKCaWD…` is now claimed), so it cannot be re-run as is; `ui-fixes.ts` creates its own call.
+
 ### Not tested
 - The real Phantom extension (its popup, its own network setting, its transaction warnings). Only a stand-in was used.
 - A Blink rendering on X, or inside Phantom or Backpack. Only the endpoints, headers and a landed transaction were tested; dial.to was not opened. Whether X unfurls a devnet link depends on the Blinks registry and was not checked.

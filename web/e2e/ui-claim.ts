@@ -77,11 +77,11 @@ async function main() {
   await a.screenshot({ path: join(SHOTS, "3-claim.png") });
   const balBefore = await retry(() => conn.getBalance(caller.publicKey));
   await claimBtn.click();
-  ok(await visible(a, /Claimed 0\.13 SOL/, 90_000), "claim through the UI confirms on devnet");
+  ok(await visible(a, /You claimed 0\.13 SOL \(your 0\.11 stake plus 0\.02 won\)/, 90_000), "claim through the UI confirms on devnet");
   const balAfter = await retry(() => conn.getBalance(caller.publicKey));
   ok(balAfter - balBefore === 130_000_000 - 5_000, `caller received 0.13 SOL less the 5000-lamport fee (delta ${balAfter - balBefore})`);
   ok((await a.getByRole("button", { name: /^Claim/ }).count()) === 0, "claim button is gone afterwards");
-  await a.reload(); ok(await visible(a, /You've claimed your 0\.11 SOL position/), "page remembers the position was claimed");
+  await a.reload(); ok(await visible(a, /You claimed 0\.13 SOL \(your 0\.11 stake plus 0\.02 won\)/), "page remembers the position was claimed");
   await b.goto(`${BASE}/c/${SETTLED.toBase58()}`);
   ok(await visible(b, /losing side/), "losing bettor: nothing to claim, no claim button");
   ok((await b.getByRole("button", { name: /^Claim/ }).count()) === 0, "no claim button for the loser");
@@ -119,7 +119,7 @@ async function main() {
     const claim2 = b.getByRole("button", { name: /^Claim 0\.1 SOL$/ });
     ok(await claim2.waitFor({ timeout: 45_000 }).then(() => true).catch(() => false), "bond-only claim shows 0.1 SOL");
     await claim2.click();
-    ok(await visible(b, /Claimed 0\.1 SOL/, 90_000), "bond refunded through the UI");
+    ok(await visible(b, /You claimed 0\.1 SOL \(your 0\.1 stake back, nothing won\)/, 90_000), "bond refunded through the UI");
     // on-chain record untouched (new program) and the page excludes it
     const rec = await retry(() => conn.getAccountInfo(K.recordPda(other.publicKey)));
     const v = new DataView(rec!.data.buffer, rec!.data.byteOffset, rec!.data.byteLength);

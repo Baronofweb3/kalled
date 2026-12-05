@@ -223,6 +223,20 @@ export function payoutFor(call: CallData, pos: PositionData): bigint {
   return pos.amount + proRata(call.withTotal, pos.amount, call.againstTotal);
 }
 
+/** What the position was (or is) worth at settlement, ignoring whether it was already claimed. */
+export const payoutIgnoringClaim = (call: CallData, pos: PositionData): bigint => payoutFor(call, { ...pos, claimed: false });
+
+/** Exact lamport-precise SOL text, no rounding: 130_000_000n -> "0.13". */
+export const solExact = (l: bigint): string => fmtSol(l, 9);
+
+/** "You claimed 0.15 SOL (your 0.05 stake plus 0.1 won)". Exact, from the same maths the program uses. */
+export function claimSummary(stake: bigint, payout: bigint): string {
+  const won = payout - stake;
+  return won > 0n
+    ? `You claimed ${solExact(payout)} SOL (your ${solExact(stake)} stake plus ${solExact(won)} won)`
+    : `You claimed ${solExact(payout)} SOL (your ${solExact(stake)} stake back, nothing won)`;
+}
+
 // ---------- formatting / parsing ----------
 export const short = (k: PublicKey | string) => { const s = typeof k === "string" ? k : k.toBase58(); return `${s.slice(0, 4)}…${s.slice(-4)}`; };
 export function fmtSol(l: bigint, maxDp = 4): string {

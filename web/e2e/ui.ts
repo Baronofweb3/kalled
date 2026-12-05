@@ -219,7 +219,7 @@ async function main() {
   ok(label.includes("Claim 0.13 SOL"), `caller's claim shows the exact payout (0.11 stake + 0.0196 pool + 0.0004 fee = 0.13): "${label}"`);
   await a.screenshot({ path: join(SHOTS, "3-claim.png") });
   await claimBtn.click();
-  ok(await visible(a, /Claimed 0\.13 SOL/, 45_000), "claim through the UI confirms on devnet");
+  ok(await visible(a, /You claimed 0\.13 SOL \(your 0\.11 stake plus 0\.02 won\)/, 45_000), "claim through the UI confirms on devnet");
   ok((await a.getByRole("button", { name: /^Claim/ }).count()) === 0, "claim button is gone after claiming");
 
   // ---------- Record pages ----------

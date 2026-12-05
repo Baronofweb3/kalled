@@ -1,4 +1,4 @@
-export type Note = { kind: "err" | "ok" | "info"; text: string; link?: string } | null;
+export type Note = { kind: "err" | "ok" | "info"; text: string; link?: string; at?: number } | null;
 export default function Notice({ note }: { note: Note }) {
   if (!note) return null;
   return (

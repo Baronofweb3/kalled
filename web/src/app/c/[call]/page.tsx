@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import {
   ASSETS, MIN_BET, SETTLE_WINDOW, Side, Status, VOID_AFTER, betIx, callTitle, claimIx, fetchCall, fetchPosition,
-  fmtCountdown, fmtSol, fmtTime, fmtUsd, friendlyError, outcomeOf, parseDecimal, payoutFor, readPrice, settleIx, short,
+  claimSummary, fmtCountdown, fmtSol, fmtTime, payoutIgnoringClaim, solExact, fmtUsd, friendlyError, outcomeOf, parseDecimal, payoutFor, readPrice, settleIx, short,
   voidIx, type CallData, type PositionData, type PriceInfo,
 } from "@/lib/chain";
 import { getConn, useWallet } from "@/lib/wallet";
@@ -25,7 +25,9 @@ export default function CallPage() {
   const [side, setSide] = useState<number>(Side.With);
   const [amount, setAmount] = useState("0.05");
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<Note>(null);
+  const [note, setNote0] = useState<Note>(null);
+  // Every banner is timestamped so a refresh can tell a stale error from one the user hasn't read yet.
+  const setNote = (n: Note) => setNote0(n ? { ...n, at: Date.now() } : null);
 
   const refresh = useCallback(async () => {
     if (!address) return setCall(null);
@@ -35,6 +37,8 @@ export default function CallPage() {
       const p = c && w.publicKey ? await fetchPosition(getConn(), address, w.publicKey) : null;
       setPos(p);
       setCall(c);
+      // The page loaded fine, so an old error banner no longer describes the page. Keep a fresh one for 8s so it can be read.
+      setNote0((n) => (n && n.kind === "err" && Date.now() - (n.at ?? 0) > 8000 ? null : n));
       if (c) readPrice(getConn(), c.asset).then((x) => { setPrice(x); setPriceErr(false); }).catch(() => setPriceErr(true));
     } catch (e) { setNote({ kind: "err", text: friendlyError(e) }); setCall((x) => (x === undefined ? null : x)); }
   }, [address, w.publicKey]);
@@ -165,9 +169,9 @@ export default function CallPage() {
           {outcome === "unchallenged" && <p className="warn">Nobody bet against this call, so everyone gets their money back and it doesn't count on the caller's record.</p>}
           {outcome === "voided" && <p className="warn">This call was voided. Everyone gets their money back.</p>}
           {pos && pos.amount > 0n && (
-            pos.claimed ? <p className="mute">You've claimed your {fmtSol(pos.amount)} SOL position.</p>
+            pos.claimed ? <p className="good">{claimSummary(pos.amount, payoutIgnoringClaim(call, pos))}.</p>
             : myPayout > 0n ? (
-              <p><button disabled={busy} onClick={() => run(() => w.send([claimIx(w.publicKey!, address!)]), `Claimed ${fmtSol(myPayout)} SOL.`)}>{busy ? "Waiting for Phantom…" : `Claim ${fmtSol(myPayout)} SOL`}</button></p>
+              <p><button disabled={busy} onClick={() => run(() => w.send([claimIx(w.publicKey!, address!)]), `${claimSummary(pos.amount, myPayout)}.`)}>{busy ? "Waiting for Phantom…" : `Claim ${solExact(myPayout)} SOL`}</button></p>
             ) : <p className="mute">Your {fmtSol(pos.amount)} SOL bet was on the losing side, so there's nothing to claim.</p>
           )}
           {!w.publicKey && <p className="small mute">Connect Phantom to see and claim your position.</p>}
