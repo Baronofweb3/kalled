@@ -16,3 +16,7 @@ id.json
 *-key.json
 *.pem
 .env
+.next/
+next-env.d.ts
+.vercel/
+*.tsbuildinfo
