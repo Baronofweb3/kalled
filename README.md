@@ -83,8 +83,23 @@ It uses the local IDL (`web/src/idl/kalled.json`), because the IDL is not publis
 cd web && npm install && npm run build && npm start     # http://localhost:3000
 ```
 
-Env (all optional): `NEXT_PUBLIC_RPC_URL` (use a dedicated devnet RPC; the public one is rate-limited and flaky),
-`NEXT_PUBLIC_SITE_URL` (public https URL, used in Blink links).
+Env (all optional, see `web/.env.example`; copy it to `web/.env.local`, never commit real keys):
+- `NEXT_PUBLIC_SOLANA_RPC_URL`: devnet RPC. Falls back to the public `https://api.devnet.solana.com`, which is
+  rate-limited and often slow; use a dedicated devnet RPC for anything real. It is sent to the browser, so use a key
+  restricted to devnet or your domain.
+- `NEXT_PUBLIC_SITE_URL`: the public https URL, used when building Blink links.
+
+**Blink / Solana Actions:** `GET /actions.json` maps `/c/*` to `/api/actions/bet/*`. `GET /api/actions/bet/<call>`
+returns the action (title, card image, "0.01 SOL with / against" buttons and a custom amount); `POST` returns an
+unsigned bet transaction. Try it on devnet: `https://dial.to/?action=solana-action:<site>/api/actions/bet/<call>&cluster=devnet`.
+
+Tests against real devnet (need `~/.config/kalled/` keys and a running server):
+
+```bash
+cd web && npx tsx e2e/check.ts      # decoders on a live call + every instruction simulated on the real program
+npx tsx e2e/ui.ts                   # Chrome flow: create, bet, Blink bet, settle (about 7 min)
+npx tsx e2e/ui-claim.ts             # claim, record pages, unchallenged call on the redeployed program
+```
 
 ### Assets: SOL and BTC now, ETH coming soon
 

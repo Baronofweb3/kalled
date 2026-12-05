@@ -6,7 +6,7 @@ import {
 import idl from "../idl/kalled.json";
 
 export const PROGRAM_ID = new PublicKey(idl.address);
-export const RPC_URL = process.env.NEXT_PUBLIC_RPC_URL || "https://api.devnet.solana.com";
+export const RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.devnet.solana.com";
 export const CLUSTER = "devnet";
 /** Solana devnet genesis-hash id, used by Blinks clients. */
 export const BLOCKCHAIN_ID = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
