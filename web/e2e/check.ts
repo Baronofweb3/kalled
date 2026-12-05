@@ -5,6 +5,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Connection, Keypair, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import * as K from "../src/lib/chain";
+import { previewPayout } from "../src/lib/preview";
+import { buildRecords, leaderboard, winRate, wl } from "../src/lib/records";
+import { callState, distancePct, fmtClockUtc, hms, sentenceText } from "../src/lib/ui";
 
 const load = (f: string) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(homedir(), ".config", "kalled", f), "utf8"))));
 const conn = new Connection(K.RPC_URL, "confirmed");
@@ -70,6 +73,60 @@ async function main() {
   ok(r.text === "The deadline needs to be at least a couple of minutes from now.", `deadline too soon -> "${r.text}"`);
   r = await sim(K.createCallIx(caller.publicKey, id + 7n, 0, true, 5_000_000_000n, dl, 100_000_000n));
   ok(r.text.startsWith("Your calls changed"), `wrong call id -> "${r.text}"`);
+
+
+  // ---- redesign logic: payout preview against HAND-WORKED numbers (not by calling payoutFor) ----
+  const base: K.CallData = { ...call, status: K.Status.Open, withTotal: 100_000_000n, againstTotal: 50_000_000n, fee: 0n, settlePrice: 0n, settleTime: 0, deadline: 2_000_000_000 };
+  let pv = previewPayout(base, K.Side.Against, 50_000_000n, false);
+  // against pool becomes 0.10; stake 0.05; wins bond+with 0.10 pro rata 0.05/0.10 -> 0.05 + 0.05 = 0.10
+  ok(pv?.payout === 100_000_000n && !pv.stakeBackOnly, "preview: against bettor adding 0.05 gets 0.10 back if right");
+  pv = previewPayout(base, K.Side.With, 50_000_000n, false);
+  // with pool 0.15; fee 2% of 0.05 = 0.001; distributable 0.049; 0.05 + 0.049*0.05/0.15 = 0.05 + 0.016333333
+  ok(pv?.payout === 66_333_333n, `preview: with bettor adding 0.05 gets 0.066333333 if right (got ${pv?.payout})`);
+  pv = previewPayout({ ...base, againstTotal: 0n }, K.Side.With, 50_000_000n, false);
+  ok(pv?.payout === 50_000_000n && pv.stakeBackOnly, "preview: nobody against -> stake back only");
+  pv = previewPayout(base, K.Side.With, 50_000_000n, true, 100_000_000n);
+  // caller adds 0.05 to the 0.10 bond: stake 0.15, with 0.15, fee 0.001 -> 0.15 + 0.049 + 0.001 = 0.20
+  ok(pv?.payout === 200_000_000n, `preview: caller adding to own bond includes the fee (got ${pv?.payout})`);
+  ok(previewPayout(base, K.Side.With, 0n, false) === null, "preview: zero amount -> nothing to show");
+
+  // ---- call state machine ----
+  const D = 1_000_000;
+  const win = (t: number) => ({ full: true, publishTime: t } as unknown as K.PriceInfo);
+  const open = { ...base, deadline: D };
+  ok(callState(open, D - 1, null) === "open", "state: before deadline -> open");
+  ok(callState(open, D + 5, null) === "waiting", "state: after deadline, no price -> waiting");
+  ok(callState(open, D + 5, win(D - 3)) === "waiting", "state: price published before the deadline is not usable -> waiting");
+  ok(callState(open, D + 5, win(D + 4)) === "ready", "state: valid price in window -> ready to settle");
+  ok(callState(open, D + 400, win(D + 301)) === "missed", "state: price moved past the window -> missed");
+  ok(callState(open, D + 86_400, win(D + 900)) === "voidable", "state: 24h after the deadline -> voidable");
+  ok(callState({ ...open, status: K.Status.WithWon }, D + 9, null) === "right" && callState({ ...open, status: K.Status.AgainstWon }, D + 9, null) === "wrong", "state: settled contested -> right / wrong");
+  ok(callState({ ...open, status: K.Status.WithWon, againstTotal: 0n }, D + 9, null) === "unchallenged", "state: right but nobody against -> unchallenged");
+  ok(callState({ ...open, status: K.Status.Refund, againstTotal: 0n }, D + 9, null) === "unchallenged", "state: refund with nobody against -> unchallenged");
+
+  // ---- records and leaderboard: contested only; >= 3 contested to rank ----
+  const mk = (caller: any, status: number, against: bigint, t: number): K.CallData => ({ ...base, caller, address: new (call.caller.constructor as any)(Keypair.generate().publicKey.toBytes()), status, againstTotal: against, settleTime: t, deadline: t });
+  const A = Keypair.generate().publicKey, B = Keypair.generate().publicKey;
+  const calls = [
+    mk(A, K.Status.WithWon, 10n, 1), mk(A, K.Status.WithWon, 10n, 2), mk(A, K.Status.AgainstWon, 10n, 3), mk(A, K.Status.WithWon, 10n, 4), // A: 3W 1L contested
+    mk(A, K.Status.Refund, 0n, 5), mk(A, K.Status.WithWon, 0n, 6), mk(A, K.Status.Open, 0n, 7),                                        // A: 2 unchallenged, 1 open (not counted)
+    mk(B, K.Status.WithWon, 10n, 1), mk(B, K.Status.WithWon, 10n, 2),                                                                  // B: 2W only (below 3)
+  ];
+  const recs = buildRecords(calls);
+  const ra = recs.get(A.toBase58())!, rb = recs.get(B.toBase58())!;
+  ok(wl(ra) === "3W–1L" && ra.uncontested.length === 2 && ra.open.length === 1 && ra.total === 7, `records: A is 3W–1L; 2 unchallenged and 1 open are not counted (${wl(ra)})`);
+  ok(ra.bondLost === base.bond, "records: bond lost counts only contested losses");
+  ok(winRate(ra) === 0.75 && winRate(rb) === 1, "records: win rate = wins / contested");
+  const board = leaderboard(recs);
+  ok(board.length === 1 && board[0].caller === A.toBase58(), "leaderboard: needs 3 contested calls (B has 2, so only A ranks)");
+  ok(ra.results.map((r) => r.win).join() === "true,true,false,true", "records: results are ordered oldest to newest");
+
+  // ---- display helpers ----
+  ok(hms(7384) === "2:03:04" && hms(59) === "0:59" && hms(90_061) === "1d 01:01:01" && hms(-5) === "0:00", "countdown formatting");
+  ok(fmtClockUtc(1_796_000_000 + 0) .endsWith("UTC"), "clock text ends in UTC");
+  ok(Math.abs(distancePct(5_483_000_000n, 4_850_000_000n) - 13.05) < 0.01, "distance to target in percent");
+  ok(sentenceText(call, call.deadline).startsWith("SOL above $"), "call sentence reads as one line");
+  ok(K.CREATABLE_ASSETS.join() === "0,1", "only SOL and BTC can be created");
 
   // ---- error mapper on non-program errors ----
   const m = K.friendlyError;

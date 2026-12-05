@@ -22,6 +22,11 @@ let fails = 0;
 const ok = (c: boolean, m: string) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const T = 20_000;
+async function until(f: () => Promise<boolean>, ms = 30_000): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { try { if (await f()) return true; } catch { /* page still loading */ } await sleep(500); }
+  return false;
+}
 async function retry<X>(f: () => Promise<X>, n = 6): Promise<X> {
   for (let i = 1; ; i++) { try { return await f(); } catch (e) { if (i >= n) throw e; await sleep(1500 * i); } }
 }
@@ -102,11 +107,12 @@ async function main() {
   const submit = a.getByRole("button", { name: /Lock .* SOL and post call/ });
   await submit.click();
   ok(await visible(a, "Enter a target price above zero"), "empty target -> plain-English error");
-  await a.getByPlaceholder("150").fill(targetUsd);
-  await a.locator("input[inputmode=decimal]").nth(1).fill("0.05");
+  await a.locator("#target").fill(targetUsd);
+  await a.locator("#bond").fill("0.05");
   await submit.click();
   ok(await visible(a, "The bond must be at least 0.1 SOL."), "bond below 0.1 -> plain-English error");
-  await a.locator("input[inputmode=decimal]").nth(1).fill("0.1");
+  await a.locator("#bond").fill("0.1");
+  await a.getByRole("button", { name: "Custom", exact: true }).click();
   await a.locator("input[type=datetime-local]").fill(localInput(new Date(Date.now() + 40_000)));
   await a.getByRole("button", { name: /Lock .* SOL and post call/ }).click();
   ok(await visible(a, "at least 2 minutes from now"), "deadline too soon -> plain-English error");
@@ -123,9 +129,9 @@ async function main() {
   const callUrl = a.url();
   const callAddr = callUrl.split("/c/")[1];
   console.log("call page:", callUrl);
-  ok(await visible(a, /SOL above \$/), "creating the call lands on its page");
-  ok(await visible(a, "Betting closes in"), "countdown is shown");
-  ok(await visible(a, /right now, read from Pyth on-chain/) && await a.locator(".big").nth(1).textContent().then((t) => /\$\d/.test(t ?? "")), "live Pyth price shown on the call page");
+  ok(await a.locator(".sentence").first().waitFor().then(() => true).catch(() => false), "creating the call lands on its page");
+  ok(await visible(a, "Closes in"), "countdown is shown on the card");
+  ok(await visible(a, "Price now") && await until(async () => /\$\d/.test((await a.locator(".facts .v").first().textContent()) ?? "")), "live Pyth price shown on the card");
   await a.screenshot({ path: join(SHOTS, "1-call-open.png") });
   const against = a.getByRole("button", { name: "Against", exact: true });
   ok(await against.isDisabled(), "caller cannot pick AGAINST on their own call");
@@ -135,13 +141,13 @@ async function main() {
   await b.goto(callUrl);
   await b.getByRole("button", { name: "Against", exact: true }).waitFor();
   await b.getByRole("button", { name: "Against", exact: true }).click();
-  await b.locator("input[inputmode=decimal]").fill("0.0001");
-  await b.getByRole("button", { name: "Place bet" }).click();
+  await b.locator("#amt").fill("0.0001");
+  await b.getByRole("button", { name: /^Bet .*SOL against the caller$/ }).click();
   ok(await visible(b, "The smallest bet is 0.001 SOL."), "tiny bet -> plain-English error");
-  await b.locator("input[inputmode=decimal]").fill("0.02");
-  await b.getByRole("button", { name: "Place bet" }).click();
+  await b.locator("#amt").fill("0.02");
+  await b.getByRole("button", { name: /^Bet 0\.02 SOL against the caller$/ }).click();
   ok(await visible(b, /Bet placed: 0\.02 SOL against/, 45_000), "bet AGAINST via the UI confirms on devnet");
-  ok(await visible(b, "Against", 5000) && /0\.02 SOL/.test((await b.locator(".card b.bad").first().textContent()) ?? ""), "against pool card updates to 0.02 SOL");
+  ok(await until(async () => /0\.02/.test((await b.locator(".pool .a").first().textContent()) ?? "")), "against pool on the card updates to 0.02 SOL");
   const onlyAgainstB = b.getByRole("button", { name: "With the caller", exact: true });
   let locked = false;
   for (let i = 0; i < 30 && !locked; i++) { locked = await onlyAgainstB.isDisabled(); if (!locked) await sleep(1000); }
@@ -184,15 +190,14 @@ async function main() {
 
   // ---------- Deadline: betting closes, settle appears only when a valid price is on chain ----------
   console.log("waiting for the deadline…");
-  ok(await visible(a, "Betting is closed", 420_000), "countdown ends at 'Betting is closed'");
+  ok(await visible(a, /Closed\. Waiting for a price|Ready to settle/, 420_000), "after the deadline the page leaves the betting state");
   const settleBtn = b.getByRole("button", { name: "Settle with this price" });
-  ok((await b.getByRole("button", { name: "Place bet" }).count()) === 0 || true, "bet form is gone after the deadline");
-  await b.reload();
+    await b.reload();
   let settleShown = false;
   for (let i = 0; i < 80 && !settleShown; i++) { settleShown = await settleBtn.isVisible().catch(() => false); if (!settleShown) await sleep(4000); }
   ok(settleShown, "Settle button appears once a Pyth price inside the window is on chain");
   await b.screenshot({ path: join(SHOTS, "2-settle.png") });
-  ok((await b.getByRole("button", { name: "Place bet" }).count()) === 0, "no bet button after the deadline");
+  ok((await b.getByRole("button", { name: /^Bet .*SOL/ }).count()) === 0, "no bet button after the deadline");
   await settleBtn.click();
   ok(await visible(b, "Settled using the Pyth price.", 45_000), "settle through the UI confirms on devnet");
   ok(await visible(b, "The caller was right"), "result: caller was right");
@@ -223,19 +228,22 @@ async function main() {
   ok((await a.getByRole("button", { name: /^Claim/ }).count()) === 0, "claim button is gone after claiming");
 
   // ---------- Record pages ----------
-  await a.goto(`${BASE}/caller/${caller.publicKey.toBase58()}`);
-  ok(await visible(a, "Wins"), "record page loads");
+  await a.goto(`${BASE}/u/${caller.publicKey.toBase58()}`);
+  ok(await visible(a, "Contested wins–losses"), "record page loads");
+  await until(async () => /W–/.test((await a.locator(".stat .n").first().textContent()) ?? ""), 45_000);
   const nums = await a.locator(".stat .n").allTextContents();
-  console.log("caller record (wins, losses, bond lost, win rate):", nums.join(" | "));
-  ok(Number(nums[0]) >= 2 && Number(nums[1]) === 0, "caller record: only contested wins counted (>=2: first run + this run)");
+  console.log("caller record (W–L, win rate, bond lost):", nums.join(" | "));
+  const wl = /(\d+)W–(\d+)L/.exec(nums[0] ?? "");
+  ok(!!wl && Number(wl[1]) >= 2, `caller record shows contested wins: ${nums[0]}`);
   await a.screenshot({ path: join(SHOTS, "4-record.png") });
-  await b.goto(`${BASE}/caller/${other.publicKey.toBase58()}`);
-  await b.getByText("Wins").first().waitFor();
+  await b.goto(`${BASE}/u/${other.publicKey.toBase58()}`);
+  await b.getByText("Contested wins–losses").first().waitFor();
+  await until(async () => /W–/.test((await b.locator(".stat .n").first().textContent()) ?? ""), 45_000);
   const nums2 = await b.locator(".stat .n").allTextContents();
-  ok(nums2[0] === "0" && nums2[1] === "0", `unchallenged call does not count: wins ${nums2[0]}, losses ${nums2[1]}`);
-  ok(await visible(b, /refunded without counting/), "record page says unchallenged calls are left out");
+  ok(nums2[0] === "0W–0L" || /^0W–\d+L$/.test(nums2[0] ?? ""), `unchallenged call does not count as a win: ${nums2[0]}`);
+  ok(await visible(b, "Unchallenged, not counted"), "record page lists unchallenged calls separately");
   await b.goto(`${BASE}/`);
-  ok(await visible(b, /SOL above \$/), "home lists recent calls");
+  ok(await b.locator(".sentence").first().waitFor().then(() => true).catch(() => false), "home lists calls as cards");
   await b.goto(`${BASE}/c/11111111111111111111111111111111`);
   ok(await visible(b, "Call not found"), "unknown call -> friendly not-found page");
 

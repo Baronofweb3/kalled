@@ -65,18 +65,18 @@ async function main() {
   await b.goto(`${BASE}/c/${call.toBase58()}`);
   await b.getByRole("button", { name: "Against", exact: true }).waitFor();
   await b.getByRole("button", { name: "Against", exact: true }).click();
-  await b.locator("input[inputmode=decimal]").fill("0.0001");
-  await b.getByRole("button", { name: "Place bet" }).click();
+  await b.locator("#amt").fill("0.0001");
+  await b.getByRole("button", { name: /^Bet .*SOL against the caller$/ }).click();
   ok(await visible(b, "The smallest bet is 0.001 SOL."), "error banner appears for a bet that is too small");
-  await b.locator("input[inputmode=decimal]").fill("0.05");
-  await b.getByRole("button", { name: "Place bet" }).click();
+  await b.locator("#amt").fill("0.05");
+  await b.getByRole("button", { name: /^Bet 0\.05 SOL against the caller$/ }).click();
   ok(await visible(b, /Bet placed: 0\.05 SOL against/, 90_000), "a valid bet then succeeds");
   ok((await b.getByText("The smallest bet is 0.001 SOL.").count()) === 0, "the old error banner is gone after the successful action");
 
   // ---- (2b) an error banner clears when the page state refreshes ----
   await b.route(/api\.devnet\.solana\.com/, (r) => r.abort());
   ok(await visible(b, /Couldn't reach the network/, 30_000), "blocking the RPC makes a network error banner appear on refresh");
-  ok((await b.getByText(/SOL above \$/).count()) > 0, "the call stays on screen while the banner shows");
+  ok((await b.locator(".sentence").count()) > 0, "the call stays on screen while the banner shows");
   await sleep(3000);
   ok(await b.getByText(/Couldn't reach the network/).count() > 0, "a fresh error is not wiped before it can be read");
   await b.unroute(/api\.devnet\.solana\.com/);
