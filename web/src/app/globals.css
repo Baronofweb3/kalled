@@ -8,6 +8,8 @@ a { color: var(--purple-text); text-decoration: none; } a:hover { text-decoratio
 p a, .small a, .foot a, .sub a, .msg a { text-decoration: underline; text-underline-offset: 3px; }
 .num, .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 .figs { font-family: var(--head); }
+.tag { margin-left: 8px; font: 600 11px var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--control-border); border-radius: var(--r-pill); padding: 2px 8px; vertical-align: middle; }
+.zero { font-family: var(--mono); font-weight: 600; font-size: .88em; }
 .mute { color: var(--muted); } .small { font-size: 13px; } .good { color: var(--green); } .bad { color: var(--red); } .pt { color: var(--purple-text); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 :focus-visible { outline: var(--ring-w) solid var(--purple-text); outline-offset: var(--ring-o); border-radius: 6px; }
@@ -142,6 +144,23 @@ h1.page { font-size: clamp(26px, 5vw, 40px); } .sub { color: var(--muted); margi
 .stamp.good { color: var(--green); } .stamp.bad { color: var(--red); } .stamp.neutral { color: var(--muted); font-size: 20px; }
 .stamp svg { width: .9em; height: .9em; flex: none; }
 @keyframes stamp { 0% { transform: rotate(-24deg) scale(2.1); opacity: 0; } 60% { opacity: 1; } 100% { transform: rotate(-9deg) scale(1); opacity: 1; } }
+
+/* ---------- home: how it works, collapsed section ---------- */
+.how { margin: 30px 0 4px; }
+.how ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.how li { display: flex; gap: 12px; align-items: flex-start; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 16px; }
+.how .n { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 700 15px var(--head); background: var(--raised); border: 1px solid var(--control-border); }
+.how li > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; } .how b { font: 600 17px var(--head); } .how .mute { font-size: 14px; }
+.how > p { margin: 12px 2px 0; }
+@media (max-width: 760px) { .how ol { grid-template-columns: minmax(0, 1fr); } }
+.fold { margin: 40px 0 0; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); }
+.fold > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; font: 600 18px var(--head); border-radius: var(--r-card); }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: ""; width: 9px; height: 9px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); margin-left: 8px; flex: none; transition: transform .15s; }
+.fold[open] > summary::after { transform: rotate(-135deg); }
+.fold > summary > span:first-child { flex: 1; }
+.fold > p, .fold > .grid { margin: 0 18px 18px; }
+.fold > p { max-width: 80ch; }
 
 /* ---------- panels ---------- */
 .betpanel .ibox { background: var(--bg); } .betpanel .ibox:hover:not(.is-disabled) { background: var(--raised); } .betpanel .chip { background: var(--bg); }

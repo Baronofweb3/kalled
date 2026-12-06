@@ -32,9 +32,21 @@ export const winRate = (r: Pick<Rec, "wins" | "losses">): number | null => (cont
 export const wl = (r: Pick<Rec, "wins" | "losses">) => `${r.wins}W–${r.losses}L`;
 
 export const MIN_CONTESTED_FOR_BOARD = 3;
-/** At least 3 contested calls, ranked by wins, then win rate, then fewer losses. */
-export function leaderboard(recs: Map<string, Rec>): Rec[] {
-  return [...recs.values()]
-    .filter((r) => contested(r) >= MIN_CONTESTED_FOR_BOARD)
-    .sort((a, b) => b.wins - a.wins || (winRate(b)! - winRate(a)!) || a.losses - b.losses);
+
+export interface LbRow extends Rec { /** fewer than 3 contested calls: listed, but not ranked */ provisional: boolean; rank: number | null }
+
+/**
+ * Every caller with at least 1 contested call (a call someone bet against that has settled), except the excluded wallets.
+ * Callers with 3 or more are ranked (wins, then win rate, then fewer losses); the rest are listed after them as provisional.
+ * Nothing is invented or edited: these are the on-chain results.
+ */
+export function leaderboard(recs: Map<string, Rec>, exclude: ReadonlySet<string> = new Set()): LbRow[] {
+  const order = (a: Rec, b: Rec) => b.wins - a.wins || (winRate(b)! - winRate(a)!) || a.losses - b.losses;
+  const all = [...recs.values()].filter((r) => contested(r) >= 1 && !exclude.has(r.caller));
+  const ranked = all.filter((r) => contested(r) >= MIN_CONTESTED_FOR_BOARD).sort(order);
+  const provisional = all.filter((r) => contested(r) < MIN_CONTESTED_FOR_BOARD).sort(order);
+  return [
+    ...ranked.map((r, i): LbRow => ({ ...r, provisional: false, rank: i + 1 })),
+    ...provisional.map((r): LbRow => ({ ...r, provisional: true, rank: null })),
+  ];
 }

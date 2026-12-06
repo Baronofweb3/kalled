@@ -2,9 +2,10 @@
 // The signature element: a call that reads like a public ticket. One component, used everywhere.
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { fmtSol, fmtUsd, short, type CallData, type PriceInfo } from "@/lib/chain";
-import { CHIP_LABEL, STATE_LABEL, callState, distancePct, fmtPct, hms, sentenceOf, type CallState } from "@/lib/ui";
+import { Status, fmtSol, fmtUsd, short, type CallData, type PriceInfo } from "@/lib/chain";
+import { STATE_LABEL, callState, distancePct, fmtClockUtc, fmtPct, hms, isRefundable, refundFrom, sentenceOf, type CallState } from "@/lib/ui";
 import { contested, wl, type Rec } from "@/lib/records";
+import Figures from "./Figures";
 import Sentence from "./Sentence";
 
 const Check = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" /></svg>);
@@ -14,8 +15,10 @@ const Cross = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 export function VerdictStamp({ state }: { state: CallState }) {
   if (state === "right") return <div className="stamp good" role="img" aria-label="Verdict: called it, the caller was right"><Check />Called it</div>;
   if (state === "wrong") return <div className="stamp bad" role="img" aria-label="Verdict: kalled out, the caller was wrong"><Cross />Kalled out</div>;
-  if (state === "unchallenged" || state === "voided")
-    return <div className="stamp neutral" role="img" aria-label="No contest: refunded, not counted on the record">{state === "voided" ? "Voided" : "No contest"}</div>;
+  if (state === "unchallenged")
+    return <div className="stamp neutral" role="img" aria-label="No contest: refunded, not counted on the record">No contest</div>;
+  if (state === "refunded")
+    return <div className="stamp neutral" role="img" aria-label="Refunded: nobody settled in time, everyone gets their money back">Refunded</div>;
   return null;
 }
 
@@ -54,25 +57,53 @@ export default function CallCard({ call, rec, price, now, compact = false, asH1 
   const H = asH1 ? "h1" : "h2";
   const state = callState(call, now, price);
   const s = sentenceOf(call, now);
-  const settled = state === "right" || state === "wrong" || state === "unchallenged" || state === "voided";
-  const shown = settled && call.settlePrice > 0n ? call.settlePrice : price?.scaled;
+  const settledPrice = call.settlePrice > 0n && call.status !== Status.Open ? call.settlePrice : null;
+  const verdict = state === "right" || state === "wrong";
+  const stamped = verdict || state === "unchallenged" || state === "refunded";
+  // Only an OPEN call has a live price to show; once the deadline has passed the price that mattered is the settled one.
+  const shown = state === "open" ? price?.scaled : settledPrice ?? undefined;
   const dist = shown !== undefined ? distancePct(shown, call.target) : null;
-  const priceText = shown !== undefined ? fmtUsd(shown) : "…";
-  // "needs to be above/below" vs where the price is now
   const onSide = dist === null ? null : call.above ? dist > 0 : dist < 0;
+  const refundAt = fmtClockUtc(refundFrom(call), now);
 
   const inner = (
     <>
       <Sentence call={call} now={now} />
-      <span className="by">by {s.by}</span>
+      <span className="by"><Figures>{`by ${s.by}`}</Figures></span>
     </>
   );
+
+  // first fact: live price while open, the settled price once settled, otherwise when the call closed
+  const first = state === "open"
+    ? { k: "Price now", v: shown !== undefined ? fmtUsd(shown) : "…", sub: dist === null ? "reading Pyth…" : `${fmtPct(dist)} ${dist >= 0 ? "above" : "below"} target`, tick: !!price }
+    : settledPrice !== null
+      ? { k: "Settled price", v: fmtUsd(settledPrice), sub: `${fmtPct(dist ?? 0)} ${(dist ?? 0) >= 0 ? "above" : "below"} target`, tick: false }
+      : { k: "Closed at", v: fmtClockUtc(call.deadline, now), sub: "deadline passed", tick: false };
+  // After the deadline the third box says what became of the call in a word or two; the chip and the footer carry the full sentence.
+  const SHORT: Record<CallState, string> = {
+    open: "", waiting: "Waiting for price", ready: "Ready to settle", right: "Caller was right", wrong: "Caller was wrong",
+    missed: "Unsettled", refunded: "Refunded", unchallenged: "Unchallenged",
+  };
+  const third = state === "open"
+    ? { k: "Right if", v: onSide === null ? "…" : onSide ? "on track" : "needs to move", sub: `${call.above ? "price above" : "price below"} ${fmtUsd(call.target)}` }
+    : { k: verdict ? "Result" : "Status", v: SHORT[state], sub: `${call.above ? "price above" : "price below"} ${fmtUsd(call.target)}` };
+
+  const foot: Record<CallState, string> = {
+    open: "",
+    waiting: "Waiting for the first Pyth price after the deadline.",
+    ready: "A valid Pyth price is on chain. Anyone can settle.",
+    right: "Contested: counts on the caller's record.",
+    wrong: "Contested: counts on the caller's record.",
+    missed: isRefundable(call, now) ? "Nobody settled in time. Everyone can refund now." : `Nobody settled in time. Everyone can refund from ${refundAt}.`,
+    refunded: "Nobody settled in time, so everyone got their money back.",
+    unchallenged: "Nobody bet against: refunded, not counted.",
+  };
 
   const body = (
     <>
       <div className="row1">
         <WhoChip caller={call.caller.toBase58()} rec={rec} link={!href && !plain} />
-        <span className={`state ${state === "open" ? "open" : ""}`}>{CHIP_LABEL[state]}{state === "open" ? <span className="num"> · {hms(call.deadline - now)}</span> : null}</span>
+        <span className={`state ${state === "open" ? "open" : ""}`}>{STATE_LABEL[state]}{state === "open" ? <span className="num"> · {hms(call.deadline - now)}</span> : null}</span>
       </div>
 
       <H className="sentence">
@@ -83,9 +114,9 @@ export default function CallCard({ call, rec, price, now, compact = false, asH1 
 
       <div className="facts">
         <div>
-          <div className="k">{settled ? "Settled price" : "Price now"}</div>
-          <div className="v"><span key={priceText} className={price || settled ? "ticking" : undefined}>{priceText}</span></div>
-          <div className="sub2">{dist === null ? "reading Pyth…" : `${fmtPct(dist)} ${dist >= 0 ? "above" : "below"} target`}</div>
+          <div className="k">{first.k}</div>
+          <div className="v"><span key={first.v} className={first.tick ? "ticking" : undefined}>{first.v}</span></div>
+          <div className="sub2">{first.sub}</div>
         </div>
         <div>
           <div className="k">Bond</div>
@@ -93,26 +124,22 @@ export default function CallCard({ call, rec, price, now, compact = false, asH1 
           <div className="sub2">locked by the caller</div>
         </div>
         <div>
-          <div className="k">{settled ? "Result" : "Right if"}</div>
-          <div className="v" style={{ fontSize: compact ? 14 : 16 }}>
-            {settled ? STATE_LABEL[state] : onSide === null ? "…" : onSide ? "on track" : "needs to move"}
-          </div>
-          <div className="sub2">{call.above ? "price above" : "price below"} {fmtUsd(call.target)}</div>
+          <div className="k">{third.k}</div>
+          <div className="v" style={{ fontSize: compact ? 14 : 16 }}>{third.v}</div>
+          <div className="sub2">{third.sub}</div>
         </div>
       </div>
 
       <PoolBar withTotal={call.withTotal} againstTotal={call.againstTotal} />
 
-      <div className={`foot${settled ? " has-stamp" : ""}`}>
+      <div className={`foot${stamped ? " has-stamp" : ""}`}>
         {state === "open" ? (
           <div className="count" aria-live="off"><small>Closes in</small>{hms(call.deadline - now)}</div>
-        ) : settled ? (
-          <div className="mute small">{state === "right" || state === "wrong" ? "Contested: counts on the caller's record." : "Nobody bet against: refunded, not counted."}</div>
         ) : (
-          <div className="mute small">{state === "voidable" ? "Nobody settled within 24 hours." : "Deadline passed."}</div>
+          <div className="mute small">{foot[state]}</div>
         )}
         {children}
-        {settled && <VerdictStamp state={state} />}
+        {stamped && <VerdictStamp state={state} />}
       </div>
     </>
   );

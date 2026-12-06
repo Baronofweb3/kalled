@@ -22,3 +22,6 @@ export const fromWireCall = (w: WireCall): CallData => ({
 });
 export const toWirePrice = (p: PriceInfo): WirePrice => ({ account: p.account.toBase58(), usd: p.usd, scaled: p.scaled.toString(), conf: p.conf, publishTime: p.publishTime, full: p.full });
 export const fromWirePrice = (w: WirePrice): PriceInfo => ({ account: new PublicKey(w.account), usd: w.usd, scaled: BigInt(w.scaled), conf: w.conf, publishTime: w.publishTime, full: w.full });
+
+/** Everything a list page needs, as plain JSON, rendered on the server so the first paint is never empty. */
+export interface WireBoard { serverNow: number; calls: WireCall[] | null; prices: Record<number, WirePrice | null> }

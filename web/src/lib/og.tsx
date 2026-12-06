@@ -5,7 +5,7 @@ import { RPC_URL, fetchCall, fmtSol, listCalls, short, type CallData } from "./c
 import { markDataUri } from "./brand.server";
 import { buildRecords, contested, wl } from "./records";
 import { dirColor, tokens } from "./tokens";
-import { callState, fmtClockUtc, sentenceOf, type CallState } from "./ui";
+import { STATE_LABEL, callState, fmtClockUtc, sentenceOf, type CallState } from "./ui";
 
 /** recKnown=false means the record could not be loaded in time: say nothing about it rather than guess. */
 export interface ImageData { call: CallData | null; rec: { wins: number; losses: number } | null; recKnown?: boolean }
@@ -46,7 +46,7 @@ const STAMP: Partial<Record<CallState, { text: string; color: string; glyph: str
   right: { text: "CALLED IT", color: C.green, glyph: "" },
   wrong: { text: "KALLED OUT", color: C.red, glyph: "" },
   unchallenged: { text: "NO CONTEST", color: C.muted, glyph: "" },
-  voided: { text: "VOIDED", color: C.muted, glyph: "" },
+  refunded: { text: "REFUNDED", color: C.muted, glyph: "" },
 };
 
 /** The picture. `w`/`h` pick the layout: wide (1200x630) or square (600x600). */
@@ -119,7 +119,7 @@ export async function renderCard(data: ImageData, w: number, h: number) {
             </div>
           ) : (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexGrow: 1 }}>
-              <div style={{ display: "flex", fontSize: px(44), fontWeight: 700 }}>{state === "open" ? timeLeft(c.deadline - now) : "Closed, awaiting verdict"}</div>
+              <div style={{ display: "flex", fontSize: px(44), fontWeight: 700 }}>{state === "open" ? timeLeft(c.deadline - now) : STATE_LABEL[state]}</div>
               <div style={{ display: "flex", fontSize: px(28), color: C.muted }}>{state === "open" ? `closes ${fmtClockUtc(c.deadline, now)}` : "KALLED"}</div>
             </div>
           )}

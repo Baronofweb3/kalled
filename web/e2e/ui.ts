@@ -191,7 +191,7 @@ async function main() {
 
   // ---------- Deadline: betting closes, settle appears only when a valid price is on chain ----------
   console.log("waiting for the deadline…");
-  ok(await visible(a, /Closed\. Waiting for a price|Ready to settle/, 420_000), "after the deadline the page leaves the betting state");
+  ok(await visible(a, /Closed, waiting for price|Ready to settle/, 420_000), "after the deadline the page leaves the betting state");
   const settleBtn = b.getByRole("button", { name: "Settle with this price" });
     await b.reload();
   let settleShown = false;
@@ -251,7 +251,7 @@ async function main() {
   await until(async () => /W–/.test((await b.locator(".stat .n").first().textContent()) ?? ""), 45_000);
   const nums2 = await b.locator(".stat .n").allTextContents();
   ok(nums2[0] === "0W–0L" || /^0W–\d+L$/.test(nums2[0] ?? ""), `unchallenged call does not count as a win: ${nums2[0]}`);
-  ok(await visible(b, "Unchallenged, not counted"), "record page lists unchallenged calls separately");
+  ok(await visible(b, "Unchallenged or refunded, not counted"), "record page lists unchallenged calls separately");
   await b.goto(`${BASE}/`);
   ok(await b.locator(".sentence").first().waitFor().then(() => true).catch(() => false), "home lists calls as cards");
   await b.goto(`${BASE}/c/11111111111111111111111111111111`);

@@ -22,20 +22,32 @@ export function useClusterNow(initial = 0): number {
 }
 
 // ---------- shared data for list pages ----------
+import { PublicKey } from "@solana/web3.js";
 import { listCalls, readPrice, friendlyError, type CallData, type PriceInfo } from "./chain";
+import { fromWireCall, fromWirePrice, type WireBoard } from "./wire";
 import { buildRecords, type Rec } from "./records";
 
 export interface Board { calls: CallData[]; recs: Map<string, Rec>; prices: Record<number, PriceInfo | null> }
 
-/** All calls on the program, their callers' records, and live SOL/BTC prices. Refreshes every 30 s. */
-export function useBoard(): { board: Board | null; err: string | null } {
-  const [board, setBoard] = useState<Board | null>(null);
+export function boardFromWire(w: WireBoard | null | undefined): Board | null {
+  if (!w || !w.calls) return null;
+  const calls = w.calls.map(fromWireCall);
+  return { calls, recs: buildRecords(calls), prices: { 0: w.prices[0] ? fromWirePrice(w.prices[0]) : null, 1: w.prices[1] ? fromWirePrice(w.prices[1]) : null } };
+}
+
+/**
+ * All calls on the program, their callers' records, and live SOL/BTC prices. Starts from the server-rendered data (so the
+ * first paint is never empty), then refreshes every 30 s in the background without blanking the page.
+ * Pass `caller` to load only that wallet's calls.
+ */
+export function useBoard(initial?: WireBoard | null, caller?: string): { board: Board | null; err: string | null } {
+  const [board, setBoard] = useState<Board | null>(() => boardFromWire(initial));
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     const load = async () => {
       try {
-        const calls = await listCalls(getConn());
+        const calls = await listCalls(getConn(), caller ? new PublicKey(caller) : undefined);
         const [sol, btc] = await Promise.all([0, 1].map((a) => readPrice(getConn(), a).catch(() => null)));
         if (!alive) return;
         setBoard({ calls, recs: buildRecords(calls), prices: { 0: sol, 1: btc } });
@@ -45,6 +57,6 @@ export function useBoard(): { board: Board | null; err: string | null } {
     load();
     const t = setInterval(load, 30_000);
     return () => { alive = false; clearInterval(t); };
-  }, []);
+  }, [caller]);
   return { board, err };
 }

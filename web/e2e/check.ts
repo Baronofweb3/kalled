@@ -9,7 +9,9 @@ import { previewPayout } from "../src/lib/preview";
 import { buildRecords, leaderboard, winRate, wl } from "../src/lib/records";
 import { cleanPrice, formatPrice } from "../src/components/ui/PriceInput";
 import { dirColor, tokens, tokensCss } from "../src/lib/tokens";
-import { callState, distancePct, fmtClockUtc, hms, sentenceText } from "../src/lib/ui";
+import { STATE_LABEL, callState, distancePct, fmtClockUtc, hms, isRefundable, sentenceText } from "../src/lib/ui";
+import { STATUS_OFFSET, listOpenCalls, planKeeper, reliably } from "../src/lib/keeper";
+import { TEST_WALLET_SET } from "../src/config/test-wallets";
 
 const load = (f: string) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(homedir(), ".config", "kalled", f), "utf8"))));
 const conn = new Connection(K.RPC_URL, "confirmed");
@@ -100,11 +102,15 @@ async function main() {
   ok(callState(open, D + 5, null) === "waiting", "state: after deadline, no price -> waiting");
   ok(callState(open, D + 5, win(D - 3)) === "waiting", "state: price published before the deadline is not usable -> waiting");
   ok(callState(open, D + 5, win(D + 4)) === "ready", "state: valid price in window -> ready to settle");
-  ok(callState(open, D + 400, win(D + 301)) === "missed", "state: price moved past the window -> missed");
-  ok(callState(open, D + 86_400, win(D + 900)) === "voidable", "state: 24h after the deadline -> voidable");
+  ok(callState(open, D + 400, win(D + 301)) === "missed", "state: price moved past the window -> missed (unsettled)");
+  ok(callState(open, D + 400, null) === "missed", "state: window over and no price known -> missed");
+  ok(callState(open, D + 400, win(D + 250)) === "ready", "state: a valid in-window price still on chain after the window -> ready");
+  ok(callState(open, D + 86_400, win(D + 900)) === "missed" && isRefundable(open, D + 86_400) && !isRefundable(open, D + 86_399), "state: still missed at 24h, and refundable exactly from deadline + 24h");
   ok(callState({ ...open, status: K.Status.WithWon }, D + 9, null) === "right" && callState({ ...open, status: K.Status.AgainstWon }, D + 9, null) === "wrong", "state: settled contested -> right / wrong");
   ok(callState({ ...open, status: K.Status.WithWon, againstTotal: 0n }, D + 9, null) === "unchallenged", "state: right but nobody against -> unchallenged");
   ok(callState({ ...open, status: K.Status.Refund, againstTotal: 0n }, D + 9, null) === "unchallenged", "state: refund with nobody against -> unchallenged");
+  ok(callState({ ...open, status: K.Status.Refund, againstTotal: 5n, settleTime: 0 }, D + 9, null) === "refunded", "state: voided after being missed -> refunded");
+  ok(Object.keys(STATE_LABEL).sort().join() === "missed,open,ready,refunded,right,unchallenged,waiting,wrong" && STATE_LABEL.missed === "Unsettled, price window missed" && STATE_LABEL.waiting === "Closed, waiting for price", "one label per state, same words everywhere");
 
   // ---- records and leaderboard: contested only; >= 3 contested to rank ----
   const mk = (caller: any, status: number, against: bigint, t: number): K.CallData => ({ ...base, caller, address: new (call.caller.constructor as any)(Keypair.generate().publicKey.toBytes()), status, againstTotal: against, settleTime: t, deadline: t });
@@ -120,8 +126,39 @@ async function main() {
   ok(ra.bondLost === base.bond, "records: bond lost counts only contested losses");
   ok(winRate(ra) === 0.75 && winRate(rb) === 1, "records: win rate = wins / contested");
   const board = leaderboard(recs);
-  ok(board.length === 1 && board[0].caller === A.toBase58(), "leaderboard: needs 3 contested calls (B has 2, so only A ranks)");
+  ok(board.length === 2 && board[0].caller === A.toBase58() && board[0].rank === 1 && !board[0].provisional, "leaderboard: A (4 contested) is ranked first");
+  ok(board[1].caller === B.toBase58() && board[1].provisional && board[1].rank === null, "leaderboard: B (2 contested) is listed as provisional, unranked, after the ranked callers");
+  ok(leaderboard(recs, new Set([A.toBase58()])).length === 1 && leaderboard(recs, new Set([A.toBase58()]))[0].caller === B.toBase58(), "leaderboard: excluded (test) wallets are left off");
+  const C0 = Keypair.generate().publicKey; // only an unchallenged call: no contested call, so not listed at all
+  ok(!leaderboard(buildRecords([mk(C0, K.Status.Refund, 0n, 9)])).some((r) => r.caller === C0.toBase58()), "leaderboard: a caller with no contested call is not listed");
+  ok(TEST_WALLET_SET.size === 2 && TEST_WALLET_SET.has(caller.publicKey.toBase58()) && TEST_WALLET_SET.has(bettor.publicKey.toBase58()), "test wallet config lists exactly our two test wallets");
   ok(ra.results.map((r) => r.win).join() === "true,true,false,true", "records: results are ordered oldest to newest");
+
+  // ---- keeper: settle only with a valid in-window price, void only after 24h, never touch anything else ----
+  const px = (t: number, full = true) => ({ account: K.priceAccountFor(0), usd: 1, scaled: 1n, conf: 0, publishTime: t, full }) as K.PriceInfo;
+  const kc = (id: number, dl: number, st: number = K.Status.Open, asset = 0): K.CallData => ({ ...base, address: new (call.caller.constructor as any)(Keypair.generate().publicKey.toBytes()), id: BigInt(id), deadline: dl, status: st, asset });
+  const K0 = 5_000_000;
+  const plan = (cs: K.CallData[], pr: Record<number, K.PriceInfo | null>, now: number) => planKeeper(cs, pr, now).map((a) => a.kind);
+  ok(plan([kc(1, K0)], { 0: px(K0 + 10) }, K0 + 20).join() === "settle", "keeper: valid price inside the window -> settle");
+  ok(plan([kc(1, K0)], { 0: px(K0 - 5) }, K0 + 20).length === 0, "keeper: price published before the deadline -> do nothing");
+  ok(plan([kc(1, K0)], { 0: px(K0 + 301) }, K0 + 400).length === 0, "keeper: price past the window -> do nothing");
+  ok(plan([kc(1, K0)], { 0: px(K0 + 10, false) }, K0 + 20).length === 0, "keeper: partly verified price -> do nothing");
+  ok(plan([kc(1, K0)], { 0: px(K0 + 10) }, K0 - 1).length === 0, "keeper: before the deadline -> do nothing");
+  ok(plan([kc(1, K0)], { 0: null }, K0 + 20).length === 0, "keeper: price unreadable -> do nothing");
+  ok(plan([kc(1, K0)], { 0: null }, K0 + 86_399).length === 0 && plan([kc(1, K0)], { 0: null }, K0 + 86_400).join() === "void", "keeper: voids only from deadline + 24h");
+  ok(plan([kc(1, K0, K.Status.WithWon)], { 0: px(K0 + 10) }, K0 + 20).length === 0, "keeper: an already settled call is left alone");
+  ok(plan([kc(1, K0), kc(2, K0 + 200)], { 0: px(K0 + 100) }, K0 + 210).length === 1, "keeper: only the call whose window contains the price is settled (the other closed after that price)");
+  ok(plan([kc(1, K0), kc(2, K0 + 100)], { 0: px(K0 + 150) }, K0 + 160).length === 2, "keeper: two calls whose windows both contain the price are both settled");
+  const open2 = await listOpenCalls(conn);
+  const all2 = await K.listCalls(conn);
+  ok(STATUS_OFFSET === 90 && open2.length === all2.filter((c) => c.status === K.Status.Open).length && open2.every((c) => c.status === K.Status.Open), `keeper: the server-side filter returns exactly the ${open2.length} open calls (status byte at offset 90)`);
+
+  // ---- keeper resilience: a flaky RPC read must not cost a whole run ----
+  let tries = 0;
+  ok((await reliably(async () => { if (++tries < 3) throw new Error("rpc hiccup"); return "ok"; }, 4, 1)) === "ok" && tries === 3, "keeper: a read that fails twice is retried and succeeds");
+  let alwaysTries = 0;
+  const gaveUp = await reliably(async () => { alwaysTries++; throw new Error("rpc down"); }, 4, 1).then(() => false, () => true);
+  ok(gaveUp && alwaysTries === 4, "keeper: a read that always fails is retried 4 times, then reported (not hidden)");
 
   // ---- display helpers ----
   ok(hms(7384) === "2:03:04" && hms(59) === "0:59" && hms(90_061) === "1d 01:01:01" && hms(-5) === "0:00", "countdown formatting");

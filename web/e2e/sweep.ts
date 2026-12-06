@@ -66,7 +66,7 @@ async function main() {
         document.querySelectorAll("body *").forEach((el) => {
           const cs = getComputedStyle(el); if (cs.display === "none" || cs.visibility === "hidden") return;
           const hasText = Array.from(el.childNodes).some((n) => n.nodeType === 3 && (n.textContent ?? "").trim());
-          if (hasText && /JetBrains/.test(cs.fontFamily) && parseFloat(cs.fontSize) >= 22) out.bigMono.push(`${(el as HTMLElement).className || el.tagName} ${cs.fontSize} "${(el.textContent ?? "").trim().slice(0, 24)}"`);
+          if (hasText && /JetBrains/.test(cs.fontFamily) && parseFloat(cs.fontSize) >= 22 && !el.classList.contains("zero")) // the one allowed exception: a single dotted zero set inside Space Grotesk text out.bigMono.push(`${(el as HTMLElement).className || el.tagName} ${cs.fontSize} "${(el.textContent ?? "").trim().slice(0, 24)}"`);
           if ((cs.color === RED && hasText) || cs.backgroundColor === RED) { if (!el.matches(allowedRed)) out.red.push(`${(el as HTMLElement).className || el.tagName} "${(el.textContent ?? "").trim().slice(0, 24)}"`); }
         });
         document.querySelectorAll(".sentence .dir").forEach((el) => {

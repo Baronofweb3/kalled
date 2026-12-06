@@ -9,13 +9,13 @@ import Notice, { txLink, type Note } from "@/components/Notice";
 import ShareBar from "@/components/ShareBar";
 import { CardSkeleton } from "@/components/Skeleton";
 import {
-  Side, VOID_AFTER, betIx, claimIx, claimSummary, fetchCall, fetchPosition, fmtSol, fmtTime, fmtUsd, friendlyError, listCalls,
+  Side, betIx, claimIx, claimSummary, fetchCall, fetchPosition, fmtSol, fmtTime, fmtUsd, friendlyError, listCalls,
   payoutFor, readPrice, settleIx, solExact, voidIx, type CallData, type PositionData, type PriceInfo,
 } from "@/lib/chain";
 import { useClusterNow } from "@/lib/hooks";
 import { fromWireCall, fromWirePrice, type Initial } from "@/lib/wire";
 import { buildRecords, type Rec } from "@/lib/records";
-import { callState, sentenceText } from "@/lib/ui";
+import { STATE_LABEL, callState, isRefundable, refundFrom, sentenceText } from "@/lib/ui";
 import { getConn, useWallet } from "@/lib/wallet";
 
 export default function CallView({ param, initial }: { param: string; initial: Initial }) {
@@ -78,7 +78,9 @@ export default function CallView({ param, initial }: { param: string; initial: I
   const state = callState(call, now, price);
   const isCaller = !!w.publicKey && call.caller.equals(w.publicKey);
   const myPayout = pos && w.publicKey ? payoutFor(call, pos) : 0n;
-  const settled = state === "right" || state === "wrong" || state === "unchallenged" || state === "voided";
+  const settled = state === "right" || state === "wrong" || state === "unchallenged" || state === "refunded";
+  const refundable = state === "missed" && isRefundable(call, now);
+  const myUnclaimed = !!pos && pos.amount > 0n && !pos.claimed;
   const connect = () => w.connect().catch(() => {});
 
   const placeBet = (side: number, amount: bigint) =>
@@ -96,7 +98,7 @@ export default function CallView({ param, initial }: { param: string; initial: I
 
           {state === "waiting" && (
             <section className="card" aria-label="Waiting for price">
-              <h2>Closed. Waiting for a price.</h2>
+              <h2>{STATE_LABEL.waiting}</h2>
               <p className="mute" style={{ marginBottom: 0 }}>Betting is over. This call settles with the first Pyth price published after the deadline. This page checks every few seconds; the feed updates about every 1 to 2 minutes.</p>
             </section>
           )}
@@ -112,19 +114,17 @@ export default function CallView({ param, initial }: { param: string; initial: I
           )}
 
           {state === "missed" && (
-            <section className="card" aria-label="Price window missed">
-              <h2>The price window was missed</h2>
-              <p className="mute" style={{ marginBottom: 0 }}>The Pyth price moved on past the 5 minutes after the deadline, so this call can&apos;t be settled with a price. If nobody can settle it, it can be voided after <b>{fmtTime(call.deadline + VOID_AFTER)}</b> and everyone is refunded.</p>
-            </section>
-          )}
-
-          {state === "voidable" && (
-            <section className="card" aria-label="Void this call">
-              <h2>Void this call</h2>
-              <p className="mute">Nobody settled it within 24 hours. Voiding refunds everyone in full.</p>
-              {w.publicKey
-                ? <button className="ghost lg" disabled={busy} onClick={() => run(() => w.send([voidIx(w.publicKey!, address)]), "Call voided. Everyone can now claim a refund.")}>{busy ? "Waiting for Phantom…" : "Void and refund everyone"}</button>
-                : <button className="lg" onClick={connect}>Connect Phantom</button>}
+            <section className="card" aria-label="Unsettled, price window missed">
+              <h2>Unsettled, price window missed</h2>
+              {refundable
+                ? <p className="mute">Nobody settled in time. Everyone can refund now, and every stake comes back in full.</p>
+                : <p className="mute">Nobody settled in time. Everyone can refund from <b>{fmtTime(refundFrom(call))}</b>, and every stake comes back in full.</p>}
+              {refundable && (w.publicKey
+                ? <button className="lg" disabled={busy} onClick={() => run(
+                    () => w.send(myUnclaimed ? [voidIx(w.publicKey!, address), claimIx(w.publicKey!, address)] : [voidIx(w.publicKey!, address)]),
+                    myUnclaimed ? `Refunded: your ${solExact(pos!.amount)} SOL is back in your wallet. Everyone else can refund too.` : "The refund is open. Everyone with a stake can now take it back.")}>
+                    {busy ? "Waiting for Phantom…" : myUnclaimed ? `Refund ${solExact(pos!.amount)} SOL` : "Refund"}</button>
+                : <button className="lg" onClick={connect}>Connect Phantom to refund</button>)}
             </section>
           )}
 
@@ -134,13 +134,13 @@ export default function CallView({ param, initial }: { param: string; initial: I
               {state === "right" && <p>The caller was right. Price at the deadline: <b className="num">{fmtUsd(call.settlePrice)}</b>.</p>}
               {state === "wrong" && <p>The caller was wrong. Price at the deadline: <b className="num">{fmtUsd(call.settlePrice)}</b>. The bond and the with pool go to the against side.</p>}
               {state === "unchallenged" && <p>Nobody bet against this call, so everyone gets their money back and it doesn&apos;t count on the caller&apos;s record.</p>}
-              {state === "voided" && <p>This call was voided. Everyone gets their money back.</p>}
+              {state === "refunded" && <p>Nobody settled in time, so the call was refunded. Everyone gets their money back and it doesn&apos;t count on the caller&apos;s record.</p>}
 
               {pos && pos.amount > 0n ? (
                 pos.claimed ? <p className="good" role="status">{claimSummary(pos.amount, payoutFor(call, { ...pos, claimed: false }))}.</p>
                 : myPayout > 0n ? (
                   <button className="lg green" disabled={busy} onClick={() => run(() => w.send([claimIx(w.publicKey!, address)]), `${claimSummary(pos.amount, myPayout)}.`)}>
-                    {busy ? "Waiting for Phantom…" : `Claim ${solExact(myPayout)} SOL`}</button>
+                    {busy ? "Waiting for Phantom…" : `${state === "unchallenged" || state === "refunded" ? "Claim refund" : "Claim"} ${solExact(myPayout)} SOL`}</button>
                 ) : <p className="mute">Your <b className="num">{fmtSol(pos.amount)}</b> SOL bet was on the losing side, so there&apos;s nothing to claim.</p>
               ) : w.publicKey ? <p className="mute small" style={{ marginBottom: 0 }}>You didn&apos;t have a bet on this call.</p>
                 : <p className="small mute" style={{ marginBottom: 0 }}>Connect Phantom to see and claim your position.</p>}

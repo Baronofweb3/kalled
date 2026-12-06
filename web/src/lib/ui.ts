@@ -35,23 +35,34 @@ export const sentenceText = (c: CallData, now?: number) => { const s = sentenceO
 export const distancePct = (price: bigint, target: bigint): number => (Number(price - target) / Number(target)) * 100;
 export const fmtPct = (p: number): string => { const a = Math.abs(p); return `${a >= 10 ? a.toFixed(1) : a.toFixed(2)}%`; };
 
-export type CallState = "open" | "waiting" | "ready" | "missed" | "voidable" | "right" | "wrong" | "unchallenged" | "voided";
+/**
+ * ONE lifecycle, used by every page (cards, call page, records, share images):
+ *   open -> waiting (closed, waiting for price) -> ready (a valid price is on chain) -> right | wrong
+ *   a call nobody settled inside the price window is "missed" (funds are safe; refundable from deadline + 24 h)
+ *   "refunded" = voided after being missed; "unchallenged" = nobody bet against it, so everyone is refunded.
+ */
+export type CallState = "open" | "waiting" | "ready" | "right" | "wrong" | "missed" | "refunded" | "unchallenged";
+
+export const inWindow = (c: CallData, price: PriceInfo | null | undefined) =>
+  !!price && price.full && price.publishTime >= c.deadline && price.publishTime <= c.deadline + SETTLE_WINDOW;
 
 export function callState(c: CallData, now: number, price: PriceInfo | null | undefined): CallState {
-  if (c.status !== Status.Open) { const o = outcomeOf(c); return o === "open" ? "open" : o; }
+  if (c.status !== Status.Open) { const o = outcomeOf(c); return o === "open" ? "open" : o === "voided" ? "refunded" : o; }
   if (now < c.deadline) return "open";
-  if (now >= c.deadline + VOID_AFTER) return "voidable";
-  if (price && price.full && price.publishTime >= c.deadline && price.publishTime <= c.deadline + SETTLE_WINDOW) return "ready";
-  if (price && price.publishTime > c.deadline + SETTLE_WINDOW) return "missed";
-  return "waiting";
+  if (inWindow(c, price)) return "ready";            // a valid price is on chain right now
+  if (now <= c.deadline + SETTLE_WINDOW) return "waiting";
+  return "missed";                                   // the price window has passed and nobody settled
 }
 
-/** Chip text per state. Words carry the meaning; colour is only decoration. */
-export const CHIP_LABEL: Record<CallState, string> = {
-  open: "Open", waiting: "Closed, waiting", ready: "Ready to settle", missed: "Price window missed", voidable: "Can be voided",
-  right: "Settled", wrong: "Settled", unchallenged: "Refunded", voided: "Refunded",
-};
+/** When everyone can start getting their money back from a call nobody settled. */
+export const refundFrom = (c: CallData) => c.deadline + VOID_AFTER;
+export const isRefundable = (c: CallData, now: number) => c.status === Status.Open && now >= refundFrom(c);
+
+/** The words for each state. Same text on every page; colour is only decoration. */
 export const STATE_LABEL: Record<CallState, string> = {
-  open: "Open", waiting: "Closed, waiting for price", ready: "Ready to settle", missed: "Price window missed",
-  voidable: "Can be voided", right: "Called it", wrong: "Kalled out", unchallenged: "Unchallenged, refunded", voided: "Voided, refunded",
+  open: "Open", waiting: "Closed, waiting for price", ready: "Ready to settle", right: "Settled, called it", wrong: "Settled, kalled out",
+  missed: "Unsettled, price window missed", refunded: "Refunded", unchallenged: "Unchallenged, refunded",
 };
+/** Section order on home: which states count as "live", "waiting", "verdicts", or "other" (collapsed). */
+export const isVerdict = (s: CallState) => s === "right" || s === "wrong";
+export const isOther = (s: CallState) => s === "missed" || s === "refunded" || s === "unchallenged";
