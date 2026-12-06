@@ -96,6 +96,8 @@ IDL, instruction builders, decoders and payout maths are untouched (the bet prev
 
 **Quality (final build):** axe finds 0 violations on all pages at desktop and 375px; Lighthouse on the call page (mobile profile) scores performance 93 to 96, accessibility 100, best practices 100. The call page is rendered on the server and cached for 10 seconds, so the card is in the first paint and the browser keeps it fresh after that.
 
+**Design system:** one token file, `web/src/lib/tokens.ts`, generates the site's CSS variables and the share-image colours, so a colour or radius is changed in one place. Controls are branded, with no OS menus: a keyboard-operable asset dropdown (ETH visibly disabled with a "soon" tag), an Above (green, up arrow) / Below (purple, down arrow) segmented control, a `$` price field that formats thousands as you type, and shared chips and inputs. One rule for colour: above/up is green, below/down is purple, and red is only for "kalled out" verdicts and errors. Interactive controls use a stronger border, `controlBorder` `#61619C` (the card border `#24243A` lifted at the same hue and saturation to 3:1 or better on the page, cards and hover fill); card and section edges keep `#24243A`. Big figures are Space Grotesk; JetBrains Mono is only for small data.
+
 **Brand:** artwork is in `web/public/brand/`. The header logo lives in one file, `web/src/components/Logo.tsx`
 (wordmark on normal screens, the square mark under 480px). Favicon and Apple touch icon come from `/brand`.
 Fonts: Space Grotesk, Inter and JetBrains Mono through `next/font`. Palette (checked against WCAG AA): background
@@ -123,10 +125,12 @@ stamp. If the chain is slow they fall back to a brand card, and they never print
 Tests against real devnet (need `~/.config/kalled/` keys and a running server):
 
 ```bash
-cd web && npx tsx e2e/check.ts      # 54 checks: decoders on a live call, every instruction simulated on the real program,
+cd web && npx tsx e2e/check.ts      # 61 checks: decoders on a live call, every instruction simulated on the real program,
                                     # payout preview vs hand-worked amounts, call states, records, leaderboard, errors
 npx tsx e2e/ui.ts                   # Chrome: create, validation, bet, Blink bet, settle, claim, records (about 7 min)
 npx tsx e2e/ui-fixes.ts             # Chrome: exact claim sentence, error banners clearing (about 5 min)
+npx tsx e2e/builder.ts              # drives the branded controls: keyboard, colours, thousands separators, caret, no truncation
+npx tsx e2e/sweep.ts                # every page at desktop and 375px: no native controls, no big mono text, red only for verdicts/errors, above/below colours, 3:1 on every control, no sideways overflow
 npx tsx e2e/a11y.ts                 # axe-core scan of every page at desktop and 375px (axe-core installed outside the repo)
 npx tsx e2e/shots.ts                # screenshots of every page at desktop and 375px
 ```
