@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 import { WalletProvider } from "@/lib/wallet";
 import Header from "@/components/Header";
+import { tokensCss } from "@/lib/tokens";
 
 const head = Space_Grotesk({ subsets: ["latin"], variable: "--font-head", display: "swap", weight: ["500", "600", "700"] });
 const body = Inter({ subsets: ["latin"], variable: "--font-body", display: "swap" });
@@ -24,6 +25,7 @@ const GITHUB = process.env.NEXT_PUBLIC_GITHUB_URL || "https://github.com/Baronof
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${head.variable} ${body.variable} ${mono.variable}`}>
+      <head><style dangerouslySetInnerHTML={{ __html: tokensCss() }} /></head>
       <body>
         <a href="#main" className="skip">Skip to content</a>
         <WalletProvider>
