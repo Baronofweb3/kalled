@@ -80,6 +80,20 @@ fn send(e: &mut Env, ix: Instruction, signers: &[&Keypair]) -> Result<(), String
     }
 }
 
+/// Several instructions in ONE transaction (what the app's Refund button sends: void, then claim).
+fn send_many(e: &mut Env, ixs: &[Instruction], signers: &[&Keypair]) -> Result<(), String> {
+    e.svm.expire_blockhash();
+    let mut all: Vec<&dyn Signer> = vec![&e.relayer];
+    for s in signers {
+        all.push(*s);
+    }
+    let tx = Transaction::new_signed_with_payer(ixs, Some(&pk(&e.relayer)), &all, e.svm.latest_blockhash());
+    match e.svm.send_transaction(tx) {
+        Ok(_) => Ok(()),
+        Err(f) => Err(f.meta.logs.join("\n")),
+    }
+}
+
 fn expect_ok(r: Result<(), String>) {
     if let Err(logs) = r {
         panic!("expected success, got:\n{logs}");
@@ -594,4 +608,42 @@ fn price_exponents_and_call_numbering() {
     assert_eq!(c.settle_price, 9_500_012_345_000); // $95,000.12345 -> 8 decimals, exact
     let rec: CallerRecord = read(&e, &record_pda(&pk(&caller)));
     assert_eq!((rec.calls, rec.wins, rec.losses), (2, 0, 0)); // unchallenged: no win recorded
+}
+
+// =====================================================================
+// REFUND BUTTON: one transaction voids an abandoned call and pays the clicker's stake back
+// =====================================================================
+#[test]
+fn refund_button_voids_and_claims_in_one_transaction() {
+    let mut s = scenario();
+    let x = funded(&mut s.e, 5);
+    let y = funded(&mut s.e, 5);
+    bet(&mut s, &x, Side::Against, 2 * SOL);
+    bet(&mut s, &y, Side::With, SOL);
+
+    // too early: the whole transaction fails and nothing moves (void is rejected, so the claim never runs)
+    set_time(&mut s.e.svm, s.deadline + 86_399);
+    let before = bal(&s.e, &pk(&x));
+    expect_err(send_many(&mut s.e, &[void_ix(&pk(&x), &s.call), claim_ix(&pk(&x), &s.call)], &[&x]), "TooEarlyToVoid");
+    assert_eq!(bal(&s.e, &pk(&x)), before);
+    let c: Call = read(&s.e, &s.call);
+    assert!(c.status == Status::Open);
+
+    // at deadline + 24h: one click voids the call AND pays x's own stake back
+    set_time(&mut s.e.svm, s.deadline + 86_400);
+    expect_ok(send_many(&mut s.e, &[void_ix(&pk(&x), &s.call), claim_ix(&pk(&x), &s.call)], &[&x]));
+    assert_eq!(bal(&s.e, &pk(&x)) - before, 2 * SOL);
+    let c: Call = read(&s.e, &s.call);
+    assert!(c.status == Status::Refund);
+
+    // everyone else just claims (the call is already voided); a second void would be refused
+    assert_eq!(claim(&mut s, &y).unwrap(), SOL);
+    let caller_k = dup(&s.caller);
+    assert_eq!(claim(&mut s, &caller_k).unwrap(), SOL);
+    expect_err(send_many(&mut s.e, &[void_ix(&pk(&x), &s.call)], &[&x]), "NotOpen");
+    // x cannot be paid twice
+    expect_err(claim(&mut s, &x).map(|_| ()), "AlreadyClaimed");
+    // nothing but rent is left in the call account
+    let rent = s.e.svm.minimum_balance_for_rent_exemption(s.e.svm.get_account(&s.call).unwrap().data.len());
+    assert_eq!(bal(&s.e, &s.call), rent);
 }
