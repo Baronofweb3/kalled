@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { fmtSol, fmtUsd, short, type CallData, type PriceInfo } from "@/lib/chain";
 import { CHIP_LABEL, STATE_LABEL, callState, distancePct, fmtPct, hms, sentenceOf, type CallState } from "@/lib/ui";
 import { contested, wl, type Rec } from "@/lib/records";
+import Sentence from "./Sentence";
 
 const Check = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5" /></svg>);
 const Cross = () => (<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg>);
@@ -62,7 +63,7 @@ export default function CallCard({ call, rec, price, now, compact = false, asH1 
 
   const inner = (
     <>
-      {s.asset} {s.dir} <span className="tgt num">{s.target}</span>
+      <Sentence call={call} now={now} />
       <span className="by">by {s.by}</span>
     </>
   );

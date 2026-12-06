@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import InputBox from "./ui/InputBox";
 import Notice, { type Note } from "./Notice";
 import { MIN_BET, Side, fmtSol, parseDecimal, type CallData, type PositionData } from "@/lib/chain";
 import { previewPayout } from "@/lib/preview";
@@ -37,8 +38,8 @@ export default function BetPanel({ call, pos, isCaller, connected, busy, note, o
 
       <div className="field" style={{ marginBottom: 8 }}>
         <label htmlFor="amt">Amount (SOL)</label>
-        <input id="amt" className="num" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} onBlur={() => setTouched(true)}
-          aria-invalid={touched && !!error} aria-describedby="amt-err" />
+        <InputBox id="amt" suffix="SOL" inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} onBlur={() => setTouched(true)}
+          invalid={touched && !!error} aria-describedby="amt-err" />
         <div className="chips" style={{ marginTop: 8 }}>{CHIPS.map((c) => <button type="button" key={c} className="chip" aria-pressed={amount === c} onClick={() => { setAmount(c); setTouched(true); }}>{c}</button>)}</div>
         <div id="amt-err" aria-live="polite">{touched && error && <div className="err-text">{error}</div>}</div>
       </div>

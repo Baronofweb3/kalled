@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import CallCard from "@/components/CallCard";
+import Sentence from "@/components/Sentence";
 import Main from "@/components/Main";
 import { CardSkeleton, Skel } from "@/components/Skeleton";
 import { fmtSol, friendlyError, listCalls, readPrice, short, type CallData, type PriceInfo } from "@/lib/chain";
@@ -55,7 +56,7 @@ export default function RecordPage() {
         <div>
           <div className="label">Caller</div>
           <div className="stack">
-            <h1 className="page mono" style={{ fontSize: 24 }}>{short(pk)}</h1>
+            <h1 className="page figs" style={{ fontSize: 28 }}>{short(pk)}</h1>
             <button type="button" className="chip" onClick={async () => { try { await navigator.clipboard.writeText(pk.toBase58()); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* ignore */ } }}>{copied ? "Copied" : "Copy address"}</button>
           </div>
           <div className="stats" style={{ marginTop: 12 }}>
@@ -90,7 +91,7 @@ export default function RecordPage() {
             <thead><tr><th scope="col">Call</th><th scope="col" className="r">Bond</th><th scope="col">Outcome</th></tr></thead>
             <tbody>{rec.uncontested.map((c) => (
               <tr key={c.address.toBase58()}>
-                <td><Link href={`/c/${c.address.toBase58()}`}>{sentenceText(c, now)}</Link></td>
+                <td><Link href={`/c/${c.address.toBase58()}`}><Sentence call={c} now={now} withBy /></Link></td>
                 <td className="r num">{fmtSol(c.bond)} SOL</td><td>Unchallenged, not counted</td>
               </tr>))}</tbody></table></div>}
     </Main>

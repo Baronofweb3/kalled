@@ -4,6 +4,7 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { RPC_URL, fetchCall, fmtSol, listCalls, short, type CallData } from "./chain";
 import { markDataUri } from "./brand.server";
 import { buildRecords, contested, wl } from "./records";
+import { dirColor, tokens } from "./tokens";
 import { callState, fmtClockUtc, sentenceOf, type CallState } from "./ui";
 
 /** recKnown=false means the record could not be loaded in time: say nothing about it rather than guess. */
@@ -33,7 +34,7 @@ export async function loadForImage(addr: string | null): Promise<ImageData> {
   } catch { return hit?.data ?? { call: null, rec: null }; }
 }
 
-const C = { bg: "#08080D", surface: "#111118", border: "#24243A", text: "#F4F4F8", muted: "#8B8BA3", purple: "#9945FF", purpleText: "#B58BFF", green: "#14F195", red: "#FF4D6D" };
+const C = { ...tokens.color };
 
 function timeLeft(sec: number): string {
   if (sec <= 0) return "closed";
@@ -92,7 +93,11 @@ export async function renderCard(data: ImageData, w: number, h: number) {
       </div>
 
       <div style={{ display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", flexWrap: "wrap", fontSize: px(square ? 84 : 92), fontWeight: 700, lineHeight: 1.08 }}>{`${s.asset} ${s.dir} ${s.target}`}</div>
+        <div style={{ display: "flex", flexWrap: "wrap", fontSize: px(square ? 84 : 92), fontWeight: 700, lineHeight: 1.08 }}>
+          <div style={{ display: "flex", marginRight: px(square ? 22 : 26) }}>{s.asset}</div>
+          <div style={{ display: "flex", marginRight: px(square ? 22 : 26), color: dirColor(c.above) }}>{s.dir}</div>
+          <div style={{ display: "flex", color: dirColor(c.above) }}>{s.target}</div>
+        </div>
         <div style={{ display: "flex", fontSize: px(square ? 40 : 38), color: C.muted, marginTop: px(8) }}>{`by ${s.by}  ·  bond ${fmtSol(c.bond)} SOL`}</div>
       </div>
 
