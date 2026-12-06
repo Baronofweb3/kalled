@@ -113,11 +113,12 @@ async function main() {
   ok(await visible(a, "The bond must be at least 0.1 SOL."), "bond below 0.1 -> plain-English error");
   await a.locator("#bond").fill("0.1");
   await a.getByRole("button", { name: "Custom", exact: true }).click();
-  await a.locator("input[type=datetime-local]").fill(localInput(new Date(Date.now() + 40_000)));
+  await a.locator("#custom-amt").fill("1");
+  await a.getByRole("radio", { name: "min", exact: true }).click(); // 1 minute: too soon
   await a.getByRole("button", { name: /Lock .* SOL and post call/ }).click();
   ok(await visible(a, "at least 2 minutes from now"), "deadline too soon -> plain-English error");
-  const deadlineLocal = new Date(Date.now() + 330_000);
-  await a.locator("input[type=datetime-local]").fill(localInput(deadlineLocal));
+  const deadlineLocal = new Date(Date.now() + 6 * 60_000);
+  await a.locator("#custom-amt").fill("6"); // 6 minutes from now
   await a.evaluate(() => { (window as any).__rejectNext = true; });
   await a.getByRole("button", { name: /Lock .* SOL and post call/ }).click();
   ok(await visible(a, "You cancelled this in your wallet", 60_000), "rejecting in the wallet -> plain-English message");
@@ -195,6 +196,15 @@ async function main() {
     await b.reload();
   let settleShown = false;
   for (let i = 0; i < 80 && !settleShown; i++) { settleShown = await settleBtn.isVisible().catch(() => false); if (!settleShown) await sleep(4000); }
+  if (!settleShown) {
+    // say WHY: page bug or a quiet price feed (no in-window update on chain)
+    const c0 = await retry(() => K.fetchCall(conn, new PublicKey(callAddr)));
+    const px = await K.readPrice(conn, 0).catch(() => null);
+    const chip = ((await b.locator(".state").first().textContent().catch(() => "?")) ?? "?").trim();
+    const off = px && c0 ? px.publishTime - c0.deadline : null;
+    console.log(`DIAG: page chip="${chip}" | chain price publish_time is ${off === null ? "unreadable" : `${off}s from the deadline (${off >= 0 && off <= 300 ? "inside" : "OUTSIDE"} the 0..300s window)`}`);
+    if (off !== null && (off < 0 || off > 300)) console.log("DIAG: the price feed did not publish inside this call's window, so no page could have settled it (feed gap, not an app bug)");
+  }
   ok(settleShown, "Settle button appears once a Pyth price inside the window is on chain");
   await b.screenshot({ path: join(SHOTS, "2-settle.png") });
   ok((await b.getByRole("button", { name: /^Bet .*SOL/ }).count()) === 0, "no bet button after the deadline");

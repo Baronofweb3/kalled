@@ -7,6 +7,8 @@ import { Connection, Keypair, TransactionInstruction, TransactionMessage, Versio
 import * as K from "../src/lib/chain";
 import { previewPayout } from "../src/lib/preview";
 import { buildRecords, leaderboard, winRate, wl } from "../src/lib/records";
+import { cleanPrice, formatPrice } from "../src/components/ui/PriceInput";
+import { dirColor, tokens, tokensCss } from "../src/lib/tokens";
 import { callState, distancePct, fmtClockUtc, hms, sentenceText } from "../src/lib/ui";
 
 const load = (f: string) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(join(homedir(), ".config", "kalled", f), "utf8"))));
@@ -127,6 +129,24 @@ async function main() {
   ok(Math.abs(distancePct(5_483_000_000n, 4_850_000_000n) - 13.05) < 0.01, "distance to target in percent");
   ok(sentenceText(call, call.deadline).startsWith("SOL above $"), "call sentence reads as one line");
   ok(K.CREATABLE_ASSETS.join() === "0,1", "only SOL and BTC can be created");
+
+
+  // ---- price field: thousands separators, one dot, no leading zeros, 8 decimals max ----
+  ok(formatPrice("1234567.891") === "1,234,567.891" && formatPrice("97500.5") === "97,500.5" && formatPrice("999") === "999" && formatPrice("") === "", "price field formats thousands separators");
+  ok(cleanPrice("$1,2a3.4.5") === "123.45" && cleanPrice("0012") === "12" && cleanPrice("0.123456789") === "0.12345678" && cleanPrice("97,500.50") === "97500.50", "price field cleans typed text");
+  ok(K.parseDecimal(cleanPrice("97,500.50"), 8) === 9_750_050_000_000n, "formatted price parses to the exact 8-decimal integer");
+
+  // ---- one token file: colours and the colour rule ----
+  ok(dirColor(true) === tokens.color.green && dirColor(false) === tokens.color.purpleText, "colour rule: above = green, below = purple");
+  ok(tokensCss().includes("--green:#14F195") && tokensCss().includes("--r-control:12px"), "CSS variables are generated from the token file");
+
+
+  // ---- control borders: 3:1 against every surface a control sits on; card edges keep #24243A ----
+  const lumOf = (h: string) => { const f = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : Math.pow((v / 255 + 0.055) / 1.055, 2.4)); const n = parseInt(h.slice(1), 16); return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
+  const ratioOf = (a: string, b: string) => { const x = lumOf(a), y = lumOf(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const cb = tokens.color.controlBorder;
+  ok([tokens.color.bg, tokens.color.surface, tokens.color.raised].every((bgc) => ratioOf(cb, bgc) >= 3), `control border ${cb} reaches 3:1 on bg, surface and raised (${[tokens.color.bg, tokens.color.surface, tokens.color.raised].map((c) => ratioOf(cb, c).toFixed(2)).join(", ")})`);
+  ok(tokens.color.border === "#24243A" && tokensCss().includes("--border:#24243A") && tokensCss().includes("--control-border:" + cb), "card and section edges keep #24243A; controls use the stronger token");
 
   // ---- error mapper on non-program errors ----
   const m = K.friendlyError;

@@ -21,3 +21,6 @@ id.json
 next-env.d.ts
 .vercel/
 *.tsbuildinfo
+
+# scratch diagnostics
+web/e2e/_*.ts
