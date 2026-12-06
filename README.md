@@ -2,11 +2,20 @@
 
 **Crypto calls become markets with skin in the game.**
 
-A caller posts a price call (SOL, BTC or ETH, above or below a target, by a deadline) and must lock a SOL
+A caller posts a price call (SOL or BTC, above or below a target, by a deadline; ETH is coming soon) and must lock a SOL
 bond behind it. Anyone can bet **WITH** or **AGAINST**. After the deadline anyone can settle the call with a
 [Pyth](https://pyth.network) price. Every caller builds an on-chain record: calls, wins, losses, total bond lost.
 
 Hackathon entry: Solana perps and prediction markets. Solo build. **Devnet only.**
+
+## What if nobody settles a call?
+
+- A call settles using a Pyth price published within 5 minutes after the deadline.
+- A keeper settles calls automatically, but free schedulers aren't guaranteed to hit that window.
+- If a call is missed, nobody loses money: 24 hours after the deadline anyone can trigger a full refund of every stake and bond, and the app shows a Refund button.
+- Calls nobody bet against are refunded in full and never count on a record.
+
+More detail, and how to set up the keeper, is in [Settling when nobody is awake](#settling-when-nobody-is-awake).
 
 ## How a call resolves
 
@@ -18,6 +27,41 @@ Hackathon entry: Solana perps and prediction markets. Solo build. **Devnet only.
 | Nobody settles within 24h of the deadline | Anyone can `void_call`; everyone is refunded. Funds can never be stuck. |
 
 "Above" wins only if the settle price is strictly greater than the target, "below" only if strictly less.
+
+## Call lifecycle
+
+One set of states, shown the same on every page (cards, call page, records, share images):
+
+| State | Meaning |
+|---|---|
+| Open | Before the deadline; bets are open. |
+| Closed, waiting for price | Past the deadline; waiting for the first Pyth price. |
+| Ready to settle | A valid price is on chain; anyone can settle. |
+| Settled, called it / kalled out | The verdict. Counts on the caller's record if someone bet against it. |
+| Unsettled, price window missed | Nobody settled in the 5 minutes after the deadline. Stakes are safe; everyone can **Refund** from deadline + 24 h. |
+| Refunded | A missed call after it was voided. |
+| Unchallenged, refunded | Nobody bet against it, so everyone is refunded and it never counts. |
+
+Past-deadline cards never show a live price or "Right if". Home lists only open calls under "Live calls"; missed, refunded and unchallenged calls sit in a collapsed, labelled section. The Refund button sends void and claim in one transaction (tested in the program tests).
+
+## Settling when nobody is awake
+
+A call settles with a Pyth price published within 5 minutes after its deadline. Pyth's feed accounts hold only the latest price, so if nobody settles in that window it closes. **Funds are never stuck:** after 24 hours anyone can refund. The options, and what was done:
+
+- **Pull-style settlement (post the price from the deadline): not possible without a key.** It needs a signed historical price. Pyth's Hermes has required an API key since August 26, 2026 (a free trial, then paid plans); Hermes, Hermes beta and Benchmarks all answered `401` without one. [Pyth docs](https://docs.pyth.network/price-feeds/core/api-instances-and-providers/hermes). With a key, the right fix is a program change: accept the one update that covers the deadline (`prev_publish_time < deadline <= publish_time`) at any later time. That removes the window and cannot be cherry-picked. It is not built: it cannot be tested live without a key, and it means upgrading a program holding funds.
+- **A keeper: built and tested.** `GET/POST /api/keeper` settles every call whose price is on chain inside its window, and voids calls nobody settled in 24 h. It needs no Pyth key (it reads the on-chain feed). It has no power over funds: `settle` and `void_call` are permissionless and the program decides the result, so the keeper can only act when anyone could. Its wallet pays fees only.
+- **A wider window in the program: rejected.** Without the unique-update rule, a longer window lets whoever settles pick the price by choosing when to settle. That is a fairness cost, not a fix.
+
+**Setting up the keeper** (the part you do once):
+1. Make a fee-only wallet: `solana-keygen new -o keeper.json`, fund it with a little devnet SOL (0.3 is plenty for thousands of settles).
+2. In Vercel, set `KEEPER_SECRET_KEY` to the contents of `keeper.json` (a JSON array) and `KEEPER_TOKEN` to a long random string. Never commit these.
+3. Have a scheduler call `https://<your-site>/api/keeper` **every minute** with the header `Authorization: Bearer <KEEPER_TOKEN>` (or `?token=`). `?dry=1` shows the plan without acting. The response includes the keeper's balance and a `lowBalance` flag to alert on.
+
+**Trade-offs:** the 5-minute window is shorter than the schedulers you can get for free. Vercel Hobby cron runs once a day. GitHub Actions cron's shortest interval is 5 minutes and it often runs late. So the keeper needs an external scheduler that can call a URL every minute (a free plan from a service such as cron-job.org should; it has not been tested here). Sponsored devnet feeds publish about every 19 s (SOL) and 65 s (BTC), so a one-minute schedule usually lands inside the window, but it is a best effort, not a guarantee. The keeper key is a hot key on the server; it holds only fees. If a run is missed the refund path still applies.
+
+## Leaderboard
+
+Every caller with at least 1 contested call (someone bet against it, and it settled) is listed. Callers with 3 or more are ranked by wins, then win rate; the rest are listed as **provisional** without a rank. Wallets that only run the automated tests are left off (`web/src/config/test-wallets.ts`: the deploy wallet `9bYk…uqZF` and the demo bettor `Gibq…78xE`); the page says so in a footnote and their record pages still work. Nothing is invented or edited: these are the on-chain results. See `docs/AUDIT.md` for the funds audit.
 
 ## Why Solana
 

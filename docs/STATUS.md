@@ -45,23 +45,35 @@ What the design pass found and fixed: headline-sized text in mono in five places
 
 Earlier fixes still in force: server-rendered call page with a 10 s cache (LCP 3.7 s to 0.6 s), the hydration mismatch fix, links not told apart by colour alone, labels matching accessible names, an `h1` on every call page, the Blink card crash, and good transactions failing with "Blockhash not found" on public devnet (retried safely).
 
+### Audit, lifecycle and keeper pass (2026-12-06)
+
+The funds audit is in `docs/AUDIT.md`: every stake sits in the call account, claims never expire, nothing is swept, and lamports above rent matched staked-minus-paid-out exactly on all 29 calls. The one privileged key is the program's upgrade authority (deploy wallet). The program was **not** changed: its compiled hash (`623b922b…`) is still the deployed one, so existing calls are unaffected.
+
+Results on the final build:
+- Program tests **21 of 21**, including the new one proving the Refund button's void and claim work in one transaction (and that before 24 h nothing moves).
+- `check.ts` **82**, `sweep.ts` **16 of 16 pages and sizes**, `builder.ts` **38**, axe **0 violations on 8 pages at both sizes**, `lifecycle.ts` **28** (one lifecycle on every page, home sections, records, leaderboard rules, server-rendered first paint), `keeper.ts` passed, `ui-fixes.ts` passed, `ui.ts` **49, all passed**.
+- Lighthouse, mobile profile, 3 runs: call page performance **97 to 98**, home **100**, accessibility **100** and best practices **100** on both.
+
+Keeper: it settled a real devnet call with no browser open (`e2e/keeper.ts`), is idempotent, rejects unauthenticated calls, and leaves other calls alone. **One failure I could not fully explain:** in one full-suite run the keeper test never saw a settle to plan, although Pyth had written 15 real prices inside that call's window (checked on chain). It passed on the first run, on a reproduction, twice more in the same order, and in the final run. I added retries on its RPC reads, error logging and a "what the keeper saw" field in its response, and direct tests of the retry. The most likely cause is a flaky RPC read; that is a guess. An earlier `ui.ts` run also once timed out waiting for Settle (feed written once in that window); it did not recur.
+
 ### Not tested
 - The real Phantom extension (its popup, its own network setting, its transaction warnings). Only a stand-in was used.
 - A Blink rendering on X, or inside Phantom or Backpack. Only the endpoints, headers, card images and a landed transaction were tested; dial.to was not opened. Whether X unfurls a devnet link depends on the Blinks registry and was not checked.
 - Browsers other than desktop Chrome (the 375px layout was checked in Chrome at phone size, not on a real phone or in Safari).
 - Deploy to Vercel (the Lighthouse run is a local production build; Vercel adds a CDN). Production RPC load on the public devnet endpoint.
 - Share images fetched by X's or Telegram's crawlers. They render in about 3 s cold and instantly when cached; whether a crawler waits that long was not tested.
-- `void_call` on devnet (covered by unit tests only) and the "price window missed" screen on a call someone could still void.
+- A real `void_call` and Refund click on devnet: no call is 24 hours old yet (the first becomes refundable 2026-12-06 11:53 UTC). It is covered by the program tests (including the one-transaction refund) and the Refund button was exercised in the browser with the page's clock moved two days ahead, with a wallet that declines to sign.
+- The keeper's scheduler. The endpoint is tested; an external service calling it every minute (for example cron-job.org) has not been set up or tested, and the deployed Vercel environment variables have not been set.
 - Calls on BTC through the UI (the library and feed reads are tested; calls were made on SOL). ETH is shown as "coming soon".
 - `ui-claim.ts` was retired: it spent its one-time fixture and `ui.ts` covers the same checks.
 
-### Abandoned test calls on devnet
-Interrupted runs left calls that can no longer be settled (their price windows passed): `BD1Hfs2L…`, `EsEVSWQ9…`, `Ecmm2AqJ…`. They can be voided about 24 hours after their deadlines (first one around 2026-12-06 11:53 UTC), then everyone claims a refund. Devnet play money only.
+### Unsettled calls on devnet
+11 calls missed their price window (8 from our test wallets, 3 from two other wallets). Their stakes are safe; each becomes refundable 24 hours after its deadline (the first around 2026-12-06 11:53 UTC). See `docs/AUDIT.md`.
 
 ## Findings from the real run
 
 - Public Hermes (`hermes.pyth.network`) now answers **401 unauthorized** on every price-update endpoint (only feed metadata is open). So a web app cannot fetch signed updates without an API key. The sponsored on-chain feed accounts need no key and are what the devnet run uses.
-- The sponsored SOL/USD devnet feed updated about every 100+ seconds. The 300s settle window therefore fits, but with less margin than a fast feed. A key for Hermes, or posting our own update, would remove this dependence.
+- Measured on 2026-12-06 over 12 minutes: the sponsored SOL/USD devnet feed publishes about every 19 s and BTC about every 65 s (earlier readings of 100+ s were quiet spells). The 5-minute window usually has several updates, but Pyth's pusher can go quiet, which is why a call can miss its window. A Hermes key would allow settling at the exact deadline price at any later time (see the README).
 
 ## Decisions worth knowing
 
